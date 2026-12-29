@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Fuel route</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    body { margin: 0; font: 15px system-ui, sans-serif; color: #1c1c1c; }
+    header { padding: 12px 16px; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    #map { height: calc(100vh - 72px); }
+  </style>
+</head>
+<body>
+{% if error %}
+  <header><h1>Could not plan this trip</h1>{{ error }}</header>
+{% else %}
+  <header>
+    <h1>{{ trip.start.name }} to {{ trip.finish.name }}</h1>
+    {{ trip.distance_miles }} miles, {{ trip.fuel_stops|length }} fuel stop{{ trip.fuel_stops|length|pluralize }},
+    total fuel cost ${{ trip.total_fuel_cost|floatformat:2 }}
+    {% if trip.note %}<br>{{ trip.note }}{% endif %}
+  </header>
+  <div id="map"></div>
+  {{ trip|json_script:"trip" }}
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const trip = JSON.parse(document.getElementById("trip").textContent);
+    const map = L.map("map");
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, attribution: "&copy; OpenStreetMap contributors. Route by OSRM."
+    }).addTo(map);
+    const line = L.geoJSON(trip.route, { style: { color: "#1d4ed8", weight: 5 } }).addTo(map);
+    map.fitBounds(line.getBounds(), { padding: [30, 30] });
+
+    // textContent, not HTML, so station names cannot inject anything.
+    const label = (lines) => {
+      const box = document.createElement("div");
+      lines.forEach((text) => box.appendChild(document.createElement("div")).textContent = text);
+      return box;
+    };
+    for (const [title, place] of [["Start", trip.start], ["Finish", trip.finish]]) {
+      L.circleMarker([place.latitude, place.longitude],
+        { radius: 8, color: "#111", fillColor: "#fff", fillOpacity: 1 })
+        .bindPopup(label([title, place.name])).addTo(map);
+    }
+    for (const s of trip.fuel_stops) {
+      L.marker([s.latitude, s.longitude], { title: s.name }).bindPopup(label([
+        `Stop ${s.stop}: ${s.name}`, `${s.city}, ${s.state} (mile ${s.mile})`,
+        `${s.gallons} gallons at $${s.price_per_gallon} = $${s.cost.toFixed(2)}`,
+      ])).addTo(map);
+    }
+  </script>
+{% endif %}
+</body>
+</html>

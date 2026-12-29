@@ -1,0 +1,95 @@
+"""Turn what the user typed into coordinates: a city, coordinates or a full address."""
+
+import hashlib
+import math
+import re
+from dataclasses import dataclass
+
+from django.conf import settings
+from django.core.cache import cache
+
+from fuel.models import City
+
+from .map_api import search_address
+from .us_states import CODE_BY_NAME, US_STATES
+
+SHORT_FORMS = {"st": "saint", "ste": "sainte", "ft": "fort", "mt": "mount", "n": "north",
+               "s": "south", "e": "east", "w": "west"}
+
+
+BIG_CITY = 100_000
+
+
+class PlaceNotFound(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Place:
+    name: str
+    latitude: float
+    longitude: float
+
+
+def city_key(name):
+    """"St. Louis" and "Saint Louis" must match, and so must "De Kalb" and "DeKalb"."""
+    words = re.sub(r"[^a-z0-9 ]", "", name.lower().replace("-", " ")).split()
+    return "".join(SHORT_FORMS.get(word, word) for word in words)
+
+
+def find_place(text):
+    """Three ways to write a location, the ones that need no API call first."""
+    numbers = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", text)
+    if numbers:
+        return _from_coordinates(float(numbers[1]), float(numbers[2]))
+    return _from_city_table(text) or _from_address(text)
+
+
+def _from_city_table(text):
+    """"Chicago, IL", "Chicago, Illinois", "Chicago, IL, USA" or just "Chicago"."""
+    parts = [part.strip() for part in text.split(",")]
+    if parts[-1].lower() in ("us", "usa", "united states"):
+        parts.pop()
+    cities = City.objects.filter(country="US")
+
+    if len(parts) == 1:
+        # Only a name: use it when it is a big city, otherwise let the address search decide.
+        city = cities.filter(key=city_key(parts[0]), population__gte=BIG_CITY).order_by(
+            "-population").first()
+    elif len(parts) == 2:
+        state = CODE_BY_NAME.get(parts[1].lower(), parts[1].upper())
+        if state not in US_STATES:
+            if len(state) == 2:
+                raise PlaceNotFound(f"{state} is not a US state.")
+            return None
+        city = cities.filter(state=state, key=city_key(parts[0])).first()
+    else:
+        return None
+    return city and Place(str(city), city.latitude, city.longitude)
+
+
+def _from_address(text):
+    """Full addresses and landmarks. This is one call, and the answer is remembered."""
+    key = "address:" + hashlib.sha256(" ".join(text.lower().split()).encode()).hexdigest()
+    place = cache.get(key)
+    if place is None:
+        place = search_address(text)
+        if place is None:
+            raise PlaceNotFound(f'Could not find "{text}" in the USA.')
+        place = Place(*place)
+        cache.set(key, place, settings.ADDRESS_CACHE_SECONDS)
+    return place
+
+
+def _from_coordinates(latitude, longitude):
+    """The point is in the USA if the closest city is in the USA."""
+    nearby = City.objects.filter(
+        latitude__range=(latitude - 1, latitude + 1),
+        longitude__range=(longitude - 1.5, longitude + 1.5),
+    ).values_list("latitude", "longitude", "country")
+    shrink = math.cos(math.radians(latitude))  # degrees of longitude are shorter in the north
+    closest = min(nearby, default=None, key=lambda city: math.hypot(
+        city[0] - latitude, (city[1] - longitude) * shrink))
+    if closest is None or closest[2] != "US":
+        raise PlaceNotFound(f"{latitude},{longitude} is not in the USA.")
+    return Place(f"{latitude},{longitude}", latitude, longitude)

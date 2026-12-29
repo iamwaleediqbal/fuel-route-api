@@ -1,0 +1,73 @@
+import random
+
+from django.test import SimpleTestCase
+
+from fuel.services.optimizer import OutOfRange, plan_stops
+
+
+def plan(stations, miles, start_miles=0, penalty=0, max_range=500):
+    return plan_stops(stations, miles, start_miles=start_miles, max_range=max_range,
+                      mpg=10, stop_penalty=penalty)
+
+
+def money(purchases):
+    return round(sum(p.cost for p in purchases), 6)
+
+
+def greedy_cost(stations, miles, tank):
+    """The textbook answer to the same problem, written in a different way, as a check:
+    buy only enough to reach the next cheaper station, or fill up if there is none in range."""
+    points = stations + [(miles, 0)]
+    fuel = total = i = 0
+    while i < len(stations):
+        here, price = points[i]
+        cheaper = next(j for j in range(i + 1, len(points)) if points[j][1] <= price)
+        need = min(points[cheaper][0] - here, tank)
+        total += max(need - fuel, 0) * price / 10
+        fuel = max(need, fuel) - (points[i + 1][0] - here)
+        i += 1
+    return round(total, 6)
+
+
+class OptimizerTests(SimpleTestCase):
+    def test_buys_just_enough_to_reach_the_cheaper_station(self):
+        result = plan([(0, 4.0), (200, 3.0)], 600)
+        self.assertEqual([(p.index, p.gallons) for p in result], [(0, 20), (1, 40)])
+        self.assertEqual(money(result), 200)
+
+    def test_fills_up_at_a_cheap_station_before_expensive_ones(self):
+        result = plan([(0, 3.0), (400, 5.0)], 700)
+        self.assertEqual([(p.index, p.gallons) for p in result], [(0, 50), (1, 20)])
+
+    def test_full_tank_and_short_trip_needs_no_stop(self):
+        self.assertEqual(plan([(100, 3.0)], 450, start_miles=500), [])
+
+    def test_exactly_500_miles_is_possible_but_501_is_not(self):
+        self.assertEqual(plan([(0, 3.0)], 500)[0].gallons, 50)
+        with self.assertRaises(OutOfRange):
+            plan([(0, 3.0)], 501)
+
+    def test_gap_between_stations_is_too_long(self):
+        with self.assertRaises(OutOfRange):
+            plan([(0, 3.0), (600, 3.0)], 900)
+
+    def test_penalty_avoids_a_stop_that_saves_only_cents(self):
+        stations = [(0, 3.00), (100, 2.99)]
+        self.assertEqual(len(plan(stations, 400, penalty=0)), 2)
+        self.assertEqual(len(plan(stations, 400, penalty=5)), 1)
+
+    def test_matches_the_textbook_answer_on_random_trips(self):
+        rng = random.Random(1)
+        for _ in range(200):
+            tank, miles = 60, rng.randint(100, 300)
+            stations = [(0, rng.uniform(2, 6))]
+            while stations[-1][0] + tank < miles or rng.random() < 0.5:
+                mile = stations[-1][0] + rng.randint(1, tank)
+                if mile >= miles:
+                    break
+                stations.append((mile, rng.uniform(2, 6)))
+            if stations[-1][0] + tank < miles:
+                continue
+            self.assertAlmostEqual(
+                money(plan(stations, miles, max_range=tank)),
+                greedy_cost(stations, miles, tank), places=4)

@@ -1,0 +1,45 @@
+from urllib.parse import urlencode
+
+from django.shortcuts import render
+from django.urls import reverse
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .serializers import TripRequest
+from .services.map_api import NoRouteFound, RoutingError
+from .services.optimizer import OutOfRange
+from .services.places import PlaceNotFound
+from .services.planner import plan_trip
+
+ERROR_STATUS = {PlaceNotFound: 400, NoRouteFound: 422, OutOfRange: 422, RoutingError: 502}
+
+
+def _plan(params):
+    """Returns (trip, None) or (None, (message or field errors, status))."""
+    form = TripRequest(data=params)
+    if not form.is_valid():
+        return None, (form.errors, 400)
+    try:
+        return plan_trip(**form.validated_data), None
+    except tuple(ERROR_STATUS) as error:
+        return None, (str(error), ERROR_STATUS[type(error)])
+
+
+class RouteView(APIView):
+    """GET /api/route/?start=Chicago, IL&finish=Dallas, TX"""
+
+    def get(self, request):
+        trip, problem = _plan(request.query_params)
+        if problem:
+            return Response({"error": problem[0]}, status=problem[1])
+        map_url = request.build_absolute_uri(
+            f"{reverse('map')}?{urlencode(request.query_params)}")
+        return Response({"map_url": map_url, **trip})
+
+
+def map_view(request):
+    """The same trip, drawn on a map."""
+    trip, problem = _plan(request.GET.dict())
+    status = problem[1] if problem else 200
+    return render(request, "fuel/map.html",
+                  {"trip": trip, "error": problem and problem[0]}, status=status)
