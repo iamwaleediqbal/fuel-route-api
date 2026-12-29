@@ -5,7 +5,7 @@ import difflib
 import math
 import re
 from collections import defaultdict
-from statistics import median
+from statistics import median_low
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
@@ -45,8 +45,14 @@ def nearest_exit(address, city, exits):
 class Command(BaseCommand):
     help = "Load cities, highway exits and fuel prices into the database."
 
+    def add_arguments(self, parser):
+        parser.add_argument("--if-empty", action="store_true",
+                            help="Do nothing when the stations are already loaded.")
+
     @transaction.atomic
     def handle(self, *args, **options):
+        if options["if_empty"] and FuelStation.objects.exists():
+            return
         cities = self.load_cities()
         self.load_stations(cities, self.read_exits())
 
@@ -104,7 +110,8 @@ class Command(BaseCommand):
                 opis_id=opis_id, name=" ".join(row["Truckstop Name"].split()),
                 address=" ".join(row["Address"].split()), city=city, state=state,
                 # The file does not say which price is newest, so take the middle one.
-                price=median(float(r["Retail Price"]) for r in rows),
+                # median_low always gives a price that is really in the file.
+                price=median_low(float(r["Retail Price"]) for r in rows),
                 latitude=latitude, longitude=longitude, at_exit=exit_position is not None))
 
         FuelStation.objects.all().delete()

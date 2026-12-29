@@ -10,44 +10,50 @@ from fuel.models import FuelStation
 MILES_PER_DEGREE = 69.0
 
 
+class PricesNotLoaded(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class RouteStation:
     station: FuelStation
-    mile: float        # distance from the start, along the route
-    miles_off: float   # straight line distance from the route
+    mile: float  # distance from the start, along the route
 
 
 @lru_cache(maxsize=1)
 def _all_stations():
     """Prices change only when the file is loaded again, so read them once per process."""
     stations = list(FuelStation.objects.all())
+    if not stations:
+        raise PricesNotLoaded("There are no fuel prices yet. Run: python manage.py load_data")
     coordinates = np.array([(s.longitude, s.latitude) for s in stations]).reshape(-1, 2)
     return stations, coordinates
 
 
-def station_near(place, good_radius, max_radius):
-    """The cheapest station within good_radius. If there is none, the closest one."""
+def average_price():
+    """Used for the fuel that is already in the tank, because we do not know what it cost."""
+    stations, _ = _all_stations()
+    return sum(station.price for station in stations) / len(stations)
+
+
+def station_near(place, radius):
+    """The cheapest station within the radius, or None."""
     stations, coordinates = _all_stations()
-    if not stations:
-        return None
     scale = [MILES_PER_DEGREE * np.cos(np.radians(place.latitude)), MILES_PER_DEGREE]
     offset = (coordinates - [place.longitude, place.latitude]) * scale
     distance = np.hypot(offset[:, 0], offset[:, 1])
 
-    near = np.flatnonzero(distance <= good_radius)
-    if len(near):
-        best = min(near, key=lambda i: (stations[i].price, distance[i]))
-    else:
-        best = distance.argmin()
-        if distance[best] > max_radius:
-            return None
-    return RouteStation(stations[best], 0.0, float(distance[best]))
+    near = np.flatnonzero(distance <= radius)
+    if not len(near):
+        return None
+    best = min(near, key=lambda i: (stations[i].price, distance[i]))
+    return RouteStation(stations[best], 0.0)
 
 
 def stations_along(route, max_miles_at_exit, max_miles_in_city):
     stations, coordinates = _all_stations()
     points = np.array(route.points, dtype=float)
-    if not stations or len(points) < 2:
+    if len(points) < 2:
         return []
 
     # Ignore stations far outside the box around the route. This is cheap and removes most.
@@ -81,6 +87,6 @@ def stations_along(route, max_miles_at_exit, max_miles_in_city):
         limit = max_miles_at_exit if stations[index].at_exit else max_miles_in_city
         if distance[nearest] <= limit:
             mile = (miles_before[nearest] + along[nearest] * length[nearest]) * stretch
-            found.append(RouteStation(stations[index], float(mile), float(distance[nearest])))
+            found.append(RouteStation(stations[index], float(mile)))
 
     return sorted(found, key=lambda item: item.mile)

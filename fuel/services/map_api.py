@@ -2,7 +2,8 @@
 
 get_route       one call for each new trip
 search_address  one call for each full address, none for a city or coordinates
-So a trip needs one call, and never more than three.
+So a trip needs one call, or up to three with full addresses. A call is tried once more only
+if the service is too busy.
 """
 
 import math
@@ -62,6 +63,8 @@ def search_address(text):
     """Returns (name, latitude, longitude), or None if there is no such place in the USA."""
     found = _get_json(f"{settings.NOMINATIM_URL}/search",
                       {"q": text, "format": "jsonv2", "countrycodes": "us", "limit": 1})
+    if not isinstance(found, list):
+        raise RoutingError("The address service gave an unusable answer.")
     if not found:
         return None
     return found[0]["display_name"], float(found[0]["lat"]), float(found[0]["lon"])

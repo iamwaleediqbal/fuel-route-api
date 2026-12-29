@@ -10,8 +10,10 @@ from .services.map_api import NoRouteFound, RoutingError
 from .services.optimizer import OutOfRange
 from .services.places import PlaceNotFound
 from .services.planner import plan_trip
+from .services.stations import PricesNotLoaded
 
-ERROR_STATUS = {PlaceNotFound: 400, NoRouteFound: 422, OutOfRange: 422, RoutingError: 502}
+ERROR_STATUS = {PlaceNotFound: 400, NoRouteFound: 422, OutOfRange: 422, RoutingError: 502,
+                PricesNotLoaded: 503}
 
 
 def _plan(params):
@@ -38,8 +40,11 @@ class RouteView(APIView):
 
 
 def map_view(request):
-    """The same trip, drawn on a map."""
+    """A small form, and the same trip drawn on a map."""
+    if not request.GET:
+        return render(request, "fuel/map.html")
     trip, problem = _plan(request.GET.dict())
     status = problem[1] if problem else 200
     return render(request, "fuel/map.html",
-                  {"trip": trip, "error": problem and problem[0]}, status=status)
+                  {"asked": request.GET, "trip": trip, "error": problem and problem[0]},
+                  status=status)

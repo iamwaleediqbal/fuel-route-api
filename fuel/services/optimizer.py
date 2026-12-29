@@ -41,10 +41,11 @@ def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg, stop_penalt
     for mile, price in stations:
         mile = min(round(mile), trip)
         cost = _drive(cost, mile - position)
-        position = mile
         if np.isinf(cost).all():
-            raise OutOfRange(
-                f"The price file has no fuel station within one tank before mile {mile}.")
+            raise OutOfRange(f"The price file has no fuel station on this route after mile "
+                             f"{position} until mile {mile}. That is too far for the fuel "
+                             f"in the tank.")
+        position = mile
 
         # Buying from level g up to level f costs (f - g) * per_mile.
         # That is f * per_mile + (cost[g] - g * per_mile), so for each f we only need
@@ -62,7 +63,8 @@ def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg, stop_penalt
 
     cost = _drive(cost, trip - position)
     if np.isinf(cost).all():
-        raise OutOfRange("The price file has no fuel station close enough to the finish.")
+        raise OutOfRange(f"The price file has no fuel station on this route after mile "
+                         f"{position}, and the finish is too far for the fuel in the tank.")
 
     return _walk_back(history, stations, int(cost.argmin()), trip, mpg)
 

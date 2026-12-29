@@ -7,21 +7,39 @@
   <title>Fuel route</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
   <style>
-    body { margin: 0; font: 15px system-ui, sans-serif; color: #1c1c1c; }
-    header { padding: 12px 16px; }
+    body { margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+           font: 15px system-ui, sans-serif; color: #1c1c1c; }
+    form, header { padding: 12px 16px; }
+    form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; background: #f3f4f6; }
+    label.place { flex: 1 1 240px; }
+    label input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; }
+    input, button { font: inherit; padding: 8px; }
+    button { background: #1d4ed8; color: #fff; border: 0; border-radius: 4px; padding: 9px 16px; }
     h1 { font-size: 18px; margin: 0 0 4px; }
-    #map { height: calc(100vh - 72px); }
+    #map { flex: 1; min-height: 400px; }
   </style>
 </head>
 <body>
+<form action="{% url 'map' %}">
+  <label class="place">Start
+    <input name="start" value="{{ asked.start }}" placeholder="Chicago, IL" required></label>
+  <label class="place">Finish
+    <input name="finish" value="{{ asked.finish }}" placeholder="1100 Congress Ave, Austin, TX"
+           required></label>
+  <label class="fuel">Gallons at start (50 = full)
+    <input name="start_gallons" type="number" min="0" max="50" required
+           value="{{ asked.start_gallons|default:"50" }}"></label>
+  <button>Plan route</button>
+</form>
 {% if error %}
   <header><h1>Could not plan this trip</h1>{{ error }}</header>
-{% else %}
+{% elif trip %}
   <header>
     <h1>{{ trip.start.name }} to {{ trip.finish.name }}</h1>
     {{ trip.distance_miles }} miles, {{ trip.fuel_stops|length }} fuel stop{{ trip.fuel_stops|length|pluralize }},
     total fuel cost ${{ trip.total_fuel_cost|floatformat:2 }}
-    {% if trip.note %}<br>{{ trip.note }}{% endif %}
+    <br>Starting fuel used: {{ trip.starting_fuel.gallons_used }} gallons at the average price of
+    ${{ trip.starting_fuel.price_per_gallon }} = ${{ trip.starting_fuel.cost|floatformat:2 }}
   </header>
   <div id="map"></div>
   {{ trip|json_script:"trip" }}

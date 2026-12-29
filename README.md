@@ -6,11 +6,19 @@ to fuel up on the way, and the total money spent on fuel.
 - Django 6.1 and Django REST Framework
 - Free map services with no key: OSRM for routing, Nominatim for full addresses,
   Leaflet and OpenStreetMap for the map page
-- One map API call for a new trip between cities, never more than three, none for a repeated one
+- One map API call for a new trip between cities, up to three with full
+  addresses, none for a repeated one
 
 ## Run it
 
-Needs Python 3.12 or newer.
+Needs Python 3.12 or newer. One command does everything:
+
+    python start.py
+
+The first run takes about a minute, because it installs the packages and loads the data.
+After that it only starts the server. On Mac or Linux use `python3 start.py`.
+
+### Or step by step
 
 Windows (PowerShell):
 
@@ -29,16 +37,22 @@ Then:
     python manage.py load_data
     python manage.py runserver
 
-Tests: `python manage.py test`
+When the price file changes, run `load_data` again and restart the server.
+
+Tests: `python manage.py test` (inside the virtual environment)
 
 ## Use it
+
+Open http://127.0.0.1:8000/ to type a start and a finish and see the route on a map.
+
+The API itself, for example in Postman:
 
     GET http://127.0.0.1:8000/api/route/?start=Chicago, IL&finish=Dallas, TX
 
 | Parameter | Meaning |
 | --- | --- |
 | `start`, `finish` | a location inside the USA, in any of the forms below |
-| `start_full` | optional, `true` if the vehicle leaves with a full tank. Default `false` |
+| `start_gallons` | optional, fuel in the tank at the start: 50 is full (default), 0 is empty |
 
 | Location | Example | Extra API calls |
 | --- | --- | --- |
@@ -46,11 +60,12 @@ Tests: `python manage.py test`
 | Coordinates | `41.88,-87.63` | none |
 | Full address or landmark | `350 5th Ave, New York, NY` | one, then remembered for a day |
 
-The answer has `distance_miles`, `total_fuel_cost`, `total_gallons_bought`, `fuel_stops`,
-`route` (GeoJSON) and `map_url`. Open `map_url` in a browser to see the route and stops.
+The answer has `distance_miles`, `total_gallons_used`, `total_fuel_cost`, `starting_fuel`,
+`fuel_stops`, `route` (GeoJSON) and `map_url`. Open `map_url` in a browser to see the route
+and the stops.
 
 Errors: 400 for a wrong place, 422 when no route or no reachable station exists,
-502 when the map service is down.
+502 when the map service is down, 503 when the prices are not loaded yet.
 
 ## How it works
 
@@ -69,21 +84,26 @@ Errors: 400 for a wrong place, 422 when no route or no reachable station exists,
 
 ## Assumptions
 
-- The tank is empty at the start, so the total pays for every mile. The first fuel is bought
-  near the start. Use `start_full=true` if the vehicle leaves with a full tank.
-- The tank holds 500 miles, but the plan uses 475. The other 25 are kept for the drive between
-  the route and a station, so no leg goes over 500 miles on real roads.
+- The task does not say how much fuel is in the tank at the start. The default is a full tank,
+  and `start_gallons` changes it.
+- The total pays for every mile: distance / 10 gallons. Fuel bought at a stop costs the price of
+  that station. Fuel that was already in the tank costs the average price of the file, because
+  we do not know where it was bought. `starting_fuel` shows this part.
+- The tank holds 500 miles, but the plan drives at most 475 between two stops. The other 25
+  leave room for the drive between the route and a station.
 - 3,453 of 6,623 stations are placed at their highway exit. The exit number is matched to the
   closest exit with that number within 20 miles of the city. The other addresses are mostly
   crossroads like "US-87", so those stations are placed at the centre of their city.
   The field `position` in the answer says which one it is.
-- When the file lists one station with several prices, the median is used, because the file
-  does not say which is newest.
+- When the file lists one station with several prices, the middle one is used, because
+  the file does not say which is newest.
 - A stop must save at least 5 dollars to be worth it. This is only used to choose stops and
   is not in the total. Change `STOP_PENALTY_USD` to 0 for the lowest price with more stops.
 - The short drive from the route to a station is not counted.
-- The price file has no stations near Los Angeles or San Francisco. If there is no station
-  within 100 miles of the start, the plan assumes a full first tank and says so in `note`.
+- The price file has only 8 stations in California, all in the far south. Some west coast trips,
+  like Los Angeles to Seattle, have a gap longer than one tank, so the answer is a 422 error
+  that says where the gap is.
+- A route may pass through Canada, but fuel is only bought in the USA.
 
 For production I would run our own OSRM and Nominatim servers, because the public ones are
 meant for light use, and use Redis for the cache.

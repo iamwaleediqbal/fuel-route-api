@@ -9,46 +9,45 @@ from django.core.cache import cache
 from .map_api import get_route
 from .optimizer import plan_stops
 from .places import find_place
-from .stations import station_near, stations_along
+from .stations import average_price, station_near, stations_along
 
 
-def plan_trip(start, finish, start_full=False):
+def plan_trip(start, finish, start_gallons):
     start, finish = find_place(start), find_place(finish)
 
     question = json.dumps([start.latitude, start.longitude, finish.latitude,
-                           finish.longitude, start_full])
+                           finish.longitude, start_gallons])
     key = "trip:" + hashlib.sha256(question.encode()).hexdigest()
     trip = cache.get(key)
     if trip is None:
-        trip = _build_trip(start, finish, start_full)
+        trip = _build_trip(start, finish, start_gallons)
         cache.set(key, trip, settings.TRIP_CACHE_SECONDS)
     return trip
 
 
-def _build_trip(start, finish, start_full):
+def _build_trip(start, finish, start_gallons):
     route = get_route(start, finish)
+    mpg = settings.MILES_PER_GALLON
     nearby = stations_along(route, settings.MAX_MILES_OFF_ROUTE,
                             settings.MAX_MILES_OFF_ROUTE_CITY)
-    note = None
-    if not start_full:
-        # The tank is empty, so the first fuel is bought near the start, before leaving.
-        first = station_near(start, settings.START_AREA_MILES, settings.START_MAX_MILES)
-        if first is None:
-            start_full = True
-            note = ("The price file has no fuel station near the start, so this plan assumes "
-                    "a full tank at the start. That first tank is not in the total.")
-        else:
-            nearby = [first] + [s for s in nearby if s.station.pk != first.station.pk]
+    first = station_near(start, settings.START_AREA_MILES)
+    if first:  # the driver can fill up here before leaving, so it counts as mile 0
+        nearby = [first] + [s for s in nearby if s.station.pk != first.station.pk]
 
-    usable_range = settings.MAX_RANGE_MILES - settings.SAFETY_MILES
     purchases = plan_stops(
         [(item.mile, item.station.price) for item in nearby],
         route.miles,
-        start_miles=usable_range if start_full else 0,
-        max_range=usable_range,
-        mpg=settings.MILES_PER_GALLON,
+        start_miles=max(start_gallons * mpg - settings.SAFETY_MILES, 0),
+        max_range=settings.MAX_RANGE_MILES - settings.SAFETY_MILES,
+        mpg=mpg,
         stop_penalty=settings.STOP_PENALTY_USD,
     )
+
+    # The trip burns miles / mpg gallons. What we did not buy came from the starting fuel.
+    gallons_used = round(route.miles) / mpg
+    from_tank = gallons_used - sum(p.gallons for p in purchases)
+    tank_price = average_price()
+    tank_cost = from_tank * tank_price
 
     stops = []
     for number, purchase in enumerate(purchases, start=1):
@@ -73,10 +72,14 @@ def _build_trip(start, finish, start_full):
         "finish": {"name": finish.name, "latitude": finish.latitude, "longitude": finish.longitude},
         "distance_miles": round(route.miles, 1),
         "drive_hours": round(route.hours, 1),
-        "started_with_full_tank": start_full,
-        "note": note,
-        "total_gallons_bought": round(sum(p.gallons for p in purchases), 1),
-        "total_fuel_cost": round(sum(p.cost for p in purchases), 2),
+        "total_gallons_used": round(gallons_used, 1),
+        "total_fuel_cost": round(tank_cost + sum(p.cost for p in purchases), 2),
+        "starting_fuel": {
+            "gallons_in_tank": start_gallons,
+            "gallons_used": round(from_tank, 1),
+            "price_per_gallon": round(tank_price, 3),  # the average of the price file
+            "cost": round(tank_cost, 2),
+        },
         "fuel_stops": stops,
         "route": {"type": "LineString", "coordinates": route.points},
     }

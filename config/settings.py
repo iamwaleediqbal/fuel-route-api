@@ -89,16 +89,6 @@ USE_TZ = True
 STATIC_URL = "static/"
 
 
-# Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
-    },
-}
-
-
 REST_FRAMEWORK = {
     # A public read only API, so no login is needed.
     "DEFAULT_AUTHENTICATION_CLASSES": [],
@@ -116,12 +106,12 @@ ADDRESS_CACHE_SECONDS = 24 * 60 * 60
 
 # Vehicle.
 MAX_RANGE_MILES = 500
-SAFETY_MILES = 25  # kept in the tank for the drive between the route and a station
+SAFETY_MILES = 25  # never planned for, to leave room for the drive to a station
 MILES_PER_GALLON = 10
+FULL_TANK_GALLONS = MAX_RANGE_MILES // MILES_PER_GALLON
 
 # How we choose stations.
 MAX_MILES_OFF_ROUTE = 3        # for a station placed at its highway exit
 MAX_MILES_OFF_ROUTE_CITY = 10  # for a station we only know the city of
-START_AREA_MILES = 15
-START_MAX_MILES = 100
+START_AREA_MILES = 15          # stations this close can be used before leaving
 STOP_PENALTY_USD = 5

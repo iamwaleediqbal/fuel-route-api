@@ -46,11 +46,12 @@ class RouteApiTests(TestCase):
         params = {"start": "Westville, KS", "finish": "Saint Easton, KS", **params}
         return self.client.get(reverse(view), params)
 
-    def test_returns_route_stops_and_total(self):
-        body = self.ask().json()
+    def test_empty_tank_buys_everything_on_the_way(self):
+        body = self.ask(start_gallons=0).json()
         self.assertEqual([s["name"] for s in body["fuel_stops"]], ["Near start", "Cheap middle"])
         self.assertEqual(body["distance_miles"], 600)
-        self.assertAlmostEqual(body["total_gallons_bought"], 60)
+        self.assertEqual(body["starting_fuel"]["cost"], 0)
+        self.assertAlmostEqual(sum(s["gallons"] for s in body["fuel_stops"]), 60)
         self.assertAlmostEqual(body["total_fuel_cost"],
                                sum(s["cost"] for s in body["fuel_stops"]), places=1)
         self.assertIn("/map/?", body["map_url"])
@@ -61,10 +62,31 @@ class RouteApiTests(TestCase):
         self.ask(view="map")
         self.assertEqual(self.map_api.call_count, 1)
 
-    def test_start_full_buys_less(self):
-        body = self.ask(start_full="true").json()
-        # 600 miles, minus the 475 we may use of the first tank.
-        self.assertAlmostEqual(body["total_gallons_bought"], 12.5)
+    def test_starts_with_a_full_tank_and_pays_for_it_at_the_average_price(self):
+        body = self.ask().json()
+        # 600 miles need 60 gallons. 47.5 come from the full tank, 2.5 stay in it as a reserve.
+        self.assertEqual(body["starting_fuel"], {
+            "gallons_in_tank": 50, "gallons_used": 47.5, "price_per_gallon": 2.5, "cost": 118.75})
+        self.assertAlmostEqual(sum(s["gallons"] for s in body["fuel_stops"]), 12.5)
+        self.assertEqual(body["total_gallons_used"], 60)
+        self.assertAlmostEqual(body["total_fuel_cost"],
+                               118.75 + sum(s["cost"] for s in body["fuel_stops"]), places=1)
+
+    def test_custom_starting_fuel(self):
+        body = self.ask(start_gallons=20).json()
+        self.assertEqual(body["starting_fuel"]["gallons_used"], 17.5)
+        self.assertAlmostEqual(sum(s["gallons"] for s in body["fuel_stops"]), 42.5)
+
+    def test_a_short_trip_is_never_free(self):
+        self.map_api.return_value = osrm_answer(200, [[-100, 40], [-96.2, 40]])
+        body = self.ask().json()
+        self.assertEqual(body["fuel_stops"], [])
+        self.assertEqual(body["total_fuel_cost"], 50)  # 20 gallons at 2.5
+
+    def test_starting_fuel_must_fit_in_the_tank(self):
+        for gallons in ["51", "-1", "lots", "nan"]:
+            with self.subTest(gallons=gallons):
+                self.assertEqual(self.ask(start_gallons=gallons).status_code, 400)
 
     def test_bad_input_never_reaches_the_map_api(self):
         for start in ["", "Toronto, ON", "51.5,-0.12", "42.30,-83.02"]:
@@ -94,20 +116,33 @@ class RouteApiTests(TestCase):
         self.map_api.return_value = Mock(status_code=200, json=lambda: {"code": "NoRoute"})
         self.assertEqual(self.ask().status_code, 422)
 
-    def test_no_stations_on_the_way(self):
+    def test_prices_not_loaded(self):
         FuelStation.objects.all().delete()
-        self.assertEqual(self.ask().status_code, 422)
+        answer = self.ask()
+        self.assertEqual(answer.status_code, 503)
+        self.assertIn("load_data", answer.json()["error"])
 
     def test_other_ways_to_write_a_city(self):
         for start in ["westville , ks", "Westville, Kansas", "Westville, KS, USA", "Westville"]:
             with self.subTest(start=start):
                 self.assertEqual(self.ask(start=start).json()["start"]["name"], "Westville, KS")
 
-    def test_no_station_near_the_start_assumes_a_full_tank(self):
+    def test_start_far_from_any_station(self):
         self.map_api.return_value = osrm_answer(500, [[-104.4, 40], [-95, 40]])
-        body = self.ask(start="Far West, KS").json()
-        self.assertTrue(body["started_with_full_tank"])
-        self.assertIn("full tank", body["note"])
+        self.assertEqual(self.ask(start="Far West, KS").status_code, 200)
+        answer = self.ask(start="Far West, KS", start_gallons=0)
+        self.assertEqual(answer.status_code, 422)
+        self.assertIn("after mile 0", answer.json()["error"])
+
+    def test_gap_in_the_price_file_is_explained(self):
+        FuelStation.objects.filter(name="Cheap middle").delete()
+        answer = self.ask(start_gallons=0)
+        self.assertEqual(answer.status_code, 422)
+        self.assertIn("after mile 0", answer.json()["error"])
+
+    def test_address_service_answers_with_an_error(self):
+        self.map_api.return_value = Mock(status_code=400, json=lambda: {"error": "bad request"})
+        self.assertEqual(self.ask(start="1 Main St, Westville, KS").status_code, 502)
 
     @patch("fuel.services.map_api.time.sleep")
     def test_tries_again_when_the_map_api_is_busy(self, sleep):
@@ -115,4 +150,16 @@ class RouteApiTests(TestCase):
         self.assertEqual(self.ask().status_code, 200)
 
     def test_map_page(self):
-        self.assertContains(self.ask(view="map"), "2 fuel stops")
+        self.assertContains(self.ask(view="map"), "1 fuel stop,")
+
+    def test_home_page_shows_the_form_without_calling_the_map_api(self):
+        page = self.client.get("/")
+        self.assertContains(page, 'name="start"')
+        self.assertNotContains(page, 'id="map"')
+        self.map_api.assert_not_called()
+
+    def test_map_page_keeps_what_the_user_typed(self):
+        self.assertContains(self.ask(view="map"), 'value="Westville, KS"')
+        page = self.ask(view="map", start="Toronto, ON")
+        self.assertContains(page, "ON is not a US state.", status_code=400)
+        self.assertContains(page, 'value="Toronto, ON"', status_code=400)
