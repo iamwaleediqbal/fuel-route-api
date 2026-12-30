@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from fuel.models import City, FuelStation
-from fuel.services.places import city_key
+from fuel.services.places import _names_the_usa, city_key
 from fuel.services.stations import _all_stations
 
 
@@ -103,6 +103,35 @@ class RouteApiTests(TestCase):
             body = self.ask(start="1 Main St, Westville, KS").json()
         self.assertEqual(body["start"]["name"], "1 Main St, Westville, Kansas")
         self.assertEqual(self.map_api.call_count, 2)
+
+    def test_a_place_in_another_country_is_refused(self):
+        self.map_api.return_value = Mock(status_code=200, json=lambda: [{
+            "display_name": "Toronto, Ontario, Canada", "lat": "43.65", "lon": "-79.38",
+            "address": {"country": "Canada"}}])
+        for start in ["Toronto, Ontario", "Toronto, Canada", "Toronto"]:
+            with self.subTest(start=start):
+                self.map_api.reset_mock()
+                answer = self.ask(start=start)
+                self.assertEqual(answer.status_code, 400)
+                self.assertIn("is in Canada, not in the USA", answer.json()["error"])
+                self.assertEqual(self.map_api.call_count, 1)  # no route is asked for
+                self.assertNotIn("countrycodes", self.map_api.call_args.kwargs["params"])
+
+    def test_a_landmark_in_the_usa_needs_no_state(self):
+        route = self.map_api.return_value
+        found = Mock(status_code=200, json=lambda: [{
+            "display_name": "Big Tower, Westville, Kansas, United States", "lat": "40",
+            "lon": "-100", "address": {"country": "United States"}}])
+        self.map_api.side_effect = lambda url, **kwargs: found if "search" in url else route
+        self.assertEqual(self.ask(start="Big Tower").status_code, 200)
+
+    def test_searches_only_the_usa_when_the_text_names_it(self):
+        for text, expected in [
+                ("1 Main St, Westville, KS", True), ("1 Main St, Austin, TX 78701", True),
+                ("1 Main St, Austin, Texas", True), ("1 Main St, Austin, USA", True),
+                ("78701", True), ("Toronto, Ontario", False), ("Big Tower", False)]:
+            with self.subTest(text=text):
+                self.assertEqual(_names_the_usa(text), expected)
 
     def test_unknown_address(self):
         self.map_api.return_value = Mock(status_code=200, json=lambda: [])

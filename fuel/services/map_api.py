@@ -59,15 +59,19 @@ def _thin_out(points):
     return thinned
 
 
-def search_address(text):
-    """Returns (name, latitude, longitude), or None if there is no such place in the USA."""
-    found = _get_json(f"{settings.NOMINATIM_URL}/search",
-                      {"q": text, "format": "jsonv2", "countrycodes": "us", "limit": 1})
+def search_address(text, only_usa):
+    """Returns (name, latitude, longitude, country), or None if there is no such place."""
+    params = {"q": text, "format": "jsonv2", "limit": 1, "addressdetails": 1,
+              "accept-language": "en"}
+    if only_usa:
+        params["countrycodes"] = "us"
+    found = _get_json(f"{settings.NOMINATIM_URL}/search", params)
     if not isinstance(found, list):
         raise RoutingError("The address service gave an unusable answer.")
     if not found:
         return None
-    return found[0]["display_name"], float(found[0]["lat"]), float(found[0]["lon"])
+    country = found[0].get("address", {}).get("country", "")
+    return found[0]["display_name"], float(found[0]["lat"]), float(found[0]["lon"]), country
 
 
 def _get_json(url, params):

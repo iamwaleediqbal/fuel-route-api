@@ -16,7 +16,7 @@ from .us_states import CODE_BY_NAME, US_STATES
 SHORT_FORMS = {"st": "saint", "ste": "sainte", "ft": "fort", "mt": "mount", "n": "north",
                "s": "south", "e": "east", "w": "west"}
 
-
+USA_NAMES = ("us", "usa", "united states")
 BIG_CITY = 100_000
 
 
@@ -48,7 +48,7 @@ def find_place(text):
 def _from_city_table(text):
     """"Chicago, IL", "Chicago, Illinois", "Chicago, IL, USA" or just "Chicago"."""
     parts = [part.strip() for part in text.split(",")]
-    if parts[-1].lower() in ("us", "usa", "united states"):
+    if parts[-1].lower() in USA_NAMES:
         parts.pop()
     cities = City.objects.filter(country="US")
 
@@ -68,14 +68,31 @@ def _from_city_table(text):
     return city and Place(str(city), city.latitude, city.longitude)
 
 
+def _names_the_usa(text):
+    """True for "..., Austin, TX 78701", "..., Texas", "..., USA" and a ZIP code."""
+    if re.fullmatch(r"\s*\d{5}(-\d{4})?\s*", text):
+        return True
+    last = re.sub(r"\s+\d{5}(-\d{4})?$", "", text.split(",")[-1].strip()).lower()
+    return last in USA_NAMES or last in CODE_BY_NAME or last.upper() in US_STATES
+
+
 def _from_address(text):
-    """Full addresses and landmarks. This is one call, and the answer is remembered."""
+    """Full addresses and landmarks. This is one call, and the answer is remembered.
+
+    A search only inside the USA always finds something there: "Toronto, Ontario" became a
+    street in Ontario, California. So unless the text names the USA or a state, search the
+    whole world and refuse a place in another country.
+    """
     key = "address:" + hashlib.sha256(" ".join(text.lower().split()).encode()).hexdigest()
     place = cache.get(key)
     if place is None:
-        place = search_address(text)
-        if place is None:
+        only_usa = _names_the_usa(text)
+        found = search_address(text, only_usa)
+        if found is None:
             raise PlaceNotFound(f'Could not find "{text}" in the USA.')
+        *place, country = found
+        if not only_usa and country != "United States":
+            raise PlaceNotFound(f'"{text}" is in {country or "another country"}, not in the USA.')
         place = Place(*place)
         cache.set(key, place, settings.ADDRESS_CACHE_SECONDS)
     return place

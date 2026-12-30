@@ -74,7 +74,8 @@ Errors: 400 for a wrong place, 422 when no route or no reachable station exists,
    The file has no coordinates, but about half of the addresses name a highway exit
    ("I-44, EXIT 283"), so those stations are placed at the real exit.
 2. A city is found in our own table, and coordinates are checked against it to be sure they
-   are in the USA. Only a full address needs the Nominatim API.
+   are in the USA. Only a full address needs the Nominatim API, and a place that it finds in
+   another country is refused.
 3. One OSRM call gives the route.
 4. NumPy finds the stations close to the route and their mile on the trip: within 3 miles
    for a station at a known exit, within 10 miles when only the city is known.
