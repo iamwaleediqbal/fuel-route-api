@@ -19,6 +19,9 @@ USA_NAMES = ("us", "usa", "united states")
 # Some states have two small towns with the same name, and our table can have the wrong one of
 # them. So a town with fewer people than this is looked up with the address service.
 MIN_POPULATION = 20_000
+# "Suite 100", "Ste. 4B", "Apt B" or "Unit #7". The address service finds nothing with them.
+UNIT_NUMBER = re.compile(
+    r"[\s,]+(?:suite|ste|apartment|apt|unit)\b\.?\s*#?(?:\d[\w-]*|[a-z]\d*)(?=[\s,]|$)", re.I)
 
 
 class PlaceNotFound(Exception):
@@ -88,9 +91,11 @@ def _from_address(text):
     always finds something: "Toronto, Ontario" became a street in Ontario, California.
     """
     is_zip_code = re.fullmatch(r"\s*\d{5}(-\d{4})?\s*", text)  # other countries have these too
-    found = _search(text, countrycodes="us") if is_zip_code else _search(text)
+    address = UNIT_NUMBER.sub("", text)
+    found = _search(address, countrycodes="us") if is_zip_code else _search(address)
     if found is None:
-        raise PlaceNotFound(f'Could not find "{text}".')
+        raise PlaceNotFound(f'Could not find "{text}". Try "street, city, state", '
+                            "or only the city and state.")
     name, latitude, longitude, country = found
     if country != "United States":
         raise PlaceNotFound(f'"{text}" is in {country or "another country"}, not in the USA.')

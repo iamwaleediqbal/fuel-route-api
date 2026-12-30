@@ -290,7 +290,22 @@ class RouteApiTests(TestCase):
 
     def test_unknown_address(self):
         self.map_api.return_value = Mock(status_code=200, json=lambda: [])
-        self.assertEqual(self.ask(start="no such place at all").status_code, 400)
+        answer = self.ask(start="no such place at all")
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn("or only the city and state", answer.json()["error"])
+
+    def test_a_suite_or_apartment_number_is_not_searched(self):
+        self.map_api.return_value = Mock(status_code=200, json=lambda: [])
+        for start, searched in [
+                ("1 Main St Suite 100, Austin, TX", "1 Main St, Austin, TX"),
+                ("1 Main St, Ste. 4B, Austin, TX", "1 Main St, Austin, TX"),
+                ("1 Main St apt b, Austin, TX", "1 Main St, Austin, TX"),
+                ("1 Main St, Unit #7, Austin, TX", "1 Main St, Austin, TX"),
+                ("1 Main St, Sault Ste. Marie, MI", "1 Main St, Sault Ste. Marie, MI")]:
+            with self.subTest(start=start):
+                cache.clear()
+                self.ask(start=start)
+                self.assertEqual(self.map_api.call_args.kwargs["params"]["q"], searched)
 
     def test_map_api_down(self):
         self.map_api.side_effect = requests.Timeout("too slow")

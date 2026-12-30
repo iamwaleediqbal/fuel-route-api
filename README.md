@@ -121,9 +121,10 @@ Errors are `{"error": "a sentence that says what is wrong"}`:
 2. A city is found in our own table. Small towns, under 20,000 people, are looked up with
    Nominatim, because some states have two with the same name and our table can have the wrong
    one. If Nominatim does not know the town, our table is used. Addresses are searched in the
-   whole world, and a place outside the USA is refused. Only a ZIP code is searched just in the
-   USA, because other countries have the same numbers. For coordinates near a border, Nominatim
-   tells us the country, because the closest city can be on the other side of it.
+   whole world, without a suite or apartment number, and a place outside the USA is refused.
+   Only a ZIP code is searched just in the USA, because other countries have the same numbers.
+   For coordinates near a border, Nominatim tells us the country, because the closest city can be
+   on the other side of it.
 3. One OSRM call gives the route.
 4. NumPy finds the stations within 3 miles of the road, and their mile on the trip.
 5. The optimizer finds the cheapest plan: at each station it keeps the lowest cost for every
