@@ -25,11 +25,12 @@ class Purchase:
     cost: float
 
 
-def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg, stop_penalty):
-    """stations: list of (mile, price per gallon), sorted by mile.
+def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg):
+    """stations: list of (mile, price per gallon, stop cost, miles to the pump), sorted by mile.
 
-    stop_penalty is a small imaginary cost for each stop. Without it the plan would stop
+    The stop cost is a small imaginary cost for stopping there. Without it the plan would stop
     ten times to save a few cents. It is never added to the money we report.
+    The miles to the pump must still be in the tank on arrival, and are gone again on the way back.
     """
     trip = round(trip_miles)
     levels = np.arange(max_range + 1)
@@ -38,7 +39,7 @@ def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg, stop_penalt
     position = 0
     history = []
 
-    for mile, price in stations:
+    for mile, price, stop_cost, to_pump in stations:
         mile = min(round(mile), trip)
         cost = _drive(cost, mile - position)
         if np.isinf(cost).all():
@@ -52,10 +53,12 @@ def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg, stop_penalt
         # the smallest bracket among all g <= f: a running minimum.
         per_mile = price / mpg
         bracket = cost - levels * per_mile
+        bracket[:to_pump] = np.inf
         best_so_far = np.minimum.accumulate(bracket)
         is_new_best = np.concatenate([[True], bracket[1:] < best_so_far[:-1]])
         came_from = np.maximum.accumulate(np.where(is_new_best, levels, 0))
-        with_purchase = best_so_far + levels * per_mile + stop_penalty
+        with_purchase = best_so_far + levels * per_mile + stop_cost
+        with_purchase[len(levels) - to_pump:] = np.inf
 
         bought = with_purchase < cost
         cost = np.where(bought, with_purchase, cost)

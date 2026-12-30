@@ -38,6 +38,7 @@
     <h1>{{ trip.start.name }} to {{ trip.finish.name }}</h1>
     {{ trip.distance_miles }} miles, {{ trip.fuel_stops|length }} fuel stop{{ trip.fuel_stops|length|pluralize }},
     total fuel cost ${{ trip.total_fuel_cost|floatformat:2 }}
+    <br>Paid at the stops: ${{ trip.paid_at_stops|floatformat:2 }}
     <br>Starting fuel used: {{ trip.starting_fuel.gallons_used }} gallons at the average price of
     ${{ trip.starting_fuel.price_per_gallon }} = ${{ trip.starting_fuel.cost|floatformat:2 }}
   </header>

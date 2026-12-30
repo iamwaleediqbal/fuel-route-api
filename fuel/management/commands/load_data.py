@@ -1,7 +1,6 @@
 """python manage.py load_data   (run once, and again when the price file changes)"""
 
 import csv
-import difflib
 import math
 import re
 from collections import defaultdict
@@ -16,30 +15,35 @@ from fuel.services.places import city_key
 
 
 MAX_MILES_FROM_CITY = 20
+MAX_MILES_SAME_LETTER = 10
 
 
-def exit_numbers(address):
-    """"I-44, EXIT 283 & US-69" gives ["283"]. "I-290 EX 18A" gives ["18A", "18"]."""
-    match = re.search(r"(?:EXITS?|\bEXT?)[\s,.#-]*(\d+)\s*-?\s*([A-Z]?)\b", address.upper())
-    if not match:
-        return []
-    number, letter = match.groups()
-    return [number + letter, number] if letter else [number]
+def exit_number(address):
+    """"I-44, EXIT 283 & US-69" gives ("283", ""), and "I-290 EX 18A" gives ("18", "A").
+
+    Pennsylvania writes the old and the new number, "EXIT 24A/326". The new one, 326, is used.
+    """
+    match = re.search(r"(?:EXITS?|\bEXT?)[\s,.#-]*(?:\d+[A-Z]?/(?=\d))?(\d+)\s*-?\s*([A-Z]?)\b",
+                      address.upper())
+    return match.groups() if match else None
 
 
 def nearest_exit(address, city, exits):
-    """The exit with this number closest to the city, or None if it is not near it."""
-    for number in exit_numbers(address):
-        best, best_miles = None, MAX_MILES_FROM_CITY
-        for latitude, longitude in exits.get(number, []):
-            miles = 69 * math.hypot(
-                latitude - city.latitude,
-                (longitude - city.longitude) * math.cos(math.radians(city.latitude)))
-            if miles < best_miles:
-                best, best_miles = (latitude, longitude), miles
-        if best:
-            return best
-    return None
+    """The exit with this number closest to the city, or None if it is not near it.
+
+    An exit is often split into 4A and 4B, and the address may only say 4, or the other way
+    round. So the letter only decides when an exit with the same letter is close.
+    """
+    number, letter = exit_number(address) or (None, "")
+    found = []
+    for exit_letter, latitude, longitude in exits.get(number, []):
+        miles = 69 * math.hypot(
+            latitude - city.latitude,
+            (longitude - city.longitude) * math.cos(math.radians(city.latitude)))
+        if miles < MAX_MILES_FROM_CITY:
+            other_letter = letter != exit_letter or miles > MAX_MILES_SAME_LETTER
+            found.append((bool(letter) and other_letter, miles, (latitude, longitude)))
+    return min(found)[2] if found else None
 
 
 class Command(BaseCommand):
@@ -72,10 +76,12 @@ class Command(BaseCommand):
         return us_cities
 
     def read_exits(self):
+        """Returns (letter, latitude, longitude) of all exits, by exit number."""
         exits = defaultdict(list)
         with open(settings.BASE_DIR / "data/us-exits.csv", encoding="utf-8") as file:
             for row in csv.DictReader(file):
-                exits[row["EXIT"]].append((float(row["LATITUDE"]), float(row["LONGITUDE"])))
+                number, letter = re.fullmatch(r"(\d*)(.*)", row["EXIT"]).groups()
+                exits[number].append((letter, float(row["LATITUDE"]), float(row["LONGITUDE"])))
         return exits
 
     def load_stations(self, cities, exits):
@@ -85,22 +91,15 @@ class Command(BaseCommand):
             for row in csv.DictReader(file):
                 rows_by_id[int(row["OPIS Truckstop ID"])].append(row)
 
-        names_by_state = defaultdict(list)
-        for state, key in cities:
-            names_by_state[state].append(key)
-
+        states = {state for state, key in cities}
         stations, outside_us, unknown = [], 0, []
         for opis_id, rows in rows_by_id.items():
             row = rows[0]
             state, city = row["State"].strip(), row["City"].strip()
-            if state not in names_by_state:
+            if state not in states:
                 outside_us += 1  # Canada
                 continue
             place = cities.get((state, city_key(city)))
-            if place is None:  # small spelling differences, only inside the same state
-                close = difflib.get_close_matches(
-                    city_key(city), names_by_state[state], n=1, cutoff=0.88)
-                place = cities[(state, close[0])] if close else None
             if place is None:
                 unknown.append(f"{city}, {state}")
                 continue
@@ -110,8 +109,9 @@ class Command(BaseCommand):
                 opis_id=opis_id, name=" ".join(row["Truckstop Name"].split()),
                 address=" ".join(row["Address"].split()), city=city, state=state,
                 # The file does not say which price is newest, so take the middle one.
-                # median_low always gives a price that is really in the file.
-                price=median_low(float(r["Retail Price"]) for r in rows),
+                # median_low always gives a price that is really in the file. Like at the pump,
+                # it has three decimals, so gallons * price is exactly the cost we show.
+                price=round(median_low(float(r["Retail Price"]) for r in rows), 3),
                 latitude=latitude, longitude=longitude, at_exit=exit_position is not None))
 
         FuelStation.objects.all().delete()

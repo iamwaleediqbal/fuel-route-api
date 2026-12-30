@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 from django.shortcuts import render
 from django.urls import reverse
 from rest_framework.response import Response
-from rest_framework.views import APIView
+from rest_framework.views import APIView, exception_handler
 
 from .serializers import TripRequest
 from .services.map_api import NoRouteFound, RoutingError
@@ -26,6 +26,14 @@ def _plan(params):
         return plan_trip(**form.validated_data), None
     except tuple(ERROR_STATUS) as error:
         return None, (str(error), ERROR_STATUS[type(error)])
+
+
+def framework_error(error, context):
+    """Errors from Django REST framework, like a POST, in the same shape as ours."""
+    response = exception_handler(error, context)
+    if response is not None:
+        response.data = {"error": str(response.data["detail"])}
+    return response
 
 
 class RouteView(APIView):

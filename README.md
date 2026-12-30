@@ -25,6 +25,8 @@ Windows (PowerShell):
     python -m venv .venv
     .venv\Scripts\Activate.ps1
 
+If PowerShell does not allow scripts, use `.venv\Scripts\activate.bat` in Command Prompt.
+
 Mac or Linux:
 
     python3 -m venv .venv
@@ -56,60 +58,115 @@ The API itself, for example in Postman:
 
 | Location | Example | Extra API calls |
 | --- | --- | --- |
-| City | `Chicago, IL`, `Chicago, Illinois` or just `Chicago` | none |
+| City | `Chicago, IL`, `Chicago IL`, `Chicago, Illinois`, or just the name of a big city, `Chicago` (the largest one with that name) | none |
 | Coordinates | `41.88,-87.63` | none |
 | Full address or landmark | `350 5th Ave, New York, NY` | one, then remembered for a day |
 
-The answer has `distance_miles`, `total_gallons_used`, `total_fuel_cost`, `starting_fuel`,
-`fuel_stops`, `route` (GeoJSON) and `map_url`. Open `map_url` in a browser to see the route
-and the stops.
+The answer for this trip, with the route shortened:
 
-Errors: 400 for a wrong place, 422 when no route or no reachable station exists,
-502 when the map service is down, 503 when the prices are not loaded yet.
+```json
+{
+  "map_url": "http://127.0.0.1:8000/map/?start=Chicago%2C+IL&finish=Dallas%2C+TX",
+  "start": {"name": "Chicago, IL", "latitude": 41.85003, "longitude": -87.65005},
+  "finish": {"name": "Dallas, TX", "latitude": 32.78306, "longitude": -96.80667},
+  "distance_miles": 966.9,
+  "drive_hours": 17.1,
+  "total_gallons_used": 96.7,
+  "total_fuel_cost": 306.04,
+  "starting_fuel": {"gallons_in_tank": 50, "gallons_used": 47.5, "price_per_gallon": 3.415, "cost": 162.21},
+  "paid_at_stops": 143.83,
+  "reserve_miles": 25,
+  "fuel_stops": [
+    {
+      "stop": 1,
+      "name": "DEERFIELD TRAVEL CENTER",
+      "address": "I-55, EXIT 8",
+      "city": "Steele",
+      "state": "MO",
+      "latitude": 36.08808,
+      "longitude": -89.79772,
+      "position": "highway exit",
+      "mile": 449.9,
+      "miles_off_route": 0.0,
+      "price_per_gallon": 2.976,
+      "gallons": 32.9,
+      "cost": 97.91
+    },
+    "... and one more stop"
+  ],
+  "route": {"type": "LineString", "coordinates": [[-87.65, 41.85], "..."]}
+}
+```
+
+`total_fuel_cost` pays for every mile of the trip. `paid_at_stops` is the part paid on the way, and
+the rest is the fuel that was already in the tank. `route` is GeoJSON. Open `map_url` in a browser to see the route and the stops on a map.
+
+Errors are `{"error": "a sentence that says what is wrong"}`:
+
+| Status | When |
+| --- | --- |
+| 400 | a missing or wrong value, or a place that is unknown or outside the USA |
+| 405 | anything but GET |
+| 422 | no road between the places, a place far from any road, or no station in reach |
+| 502 | the map service is down or gave a strange answer |
+| 503 | the prices are not loaded yet |
 
 ## How it works
 
 1. `load_data` reads the price file once, removes stations outside the USA, merges repeated
    stations and saves each one with coordinates. Nothing is looked up during a request.
    The file has no coordinates, but about half of the addresses name a highway exit
-   ("I-44, EXIT 283"), so those stations are placed at the real exit.
-2. A city is found in our own table, and coordinates are checked against it to be sure they
-   are in the USA. Only a full address needs the Nominatim API, and a place that it finds in
-   another country is refused.
+   ("I-44, EXIT 283"), so those stations are placed at the closest exit with that number.
+2. A city is found in our own table. Coordinates are in the USA when the closest city in that
+   table is, so a point very close to the border can be judged wrong. Only a full address or a
+   small city without its state needs the Nominatim API, and a place that it finds in another
+   country is refused.
 3. One OSRM call gives the route.
 4. NumPy finds the stations close to the route and their mile on the trip: within 3 miles
    for a station at a known exit, within 10 miles when only the city is known.
 5. The optimizer finds the cheapest plan: at each station it keeps the lowest cost for every
    possible fuel level.
-6. The result is cached for one hour, so opening the map does not call OSRM again.
+   It minimises the money paid at the stops, plus 5 dollars for each stop, plus the fuel for the
+   drive from the route to the station and back. `total_fuel_cost` also adds an estimate for the
+   fuel that was in the tank at the start, so it is a report and not the number we minimise.
+6. The route and the result are cached for one hour. Opening the map, or asking again with
+   another `start_gallons`, does not call OSRM again.
+
+A new trip takes about 1 to 2 seconds, and almost all of it is waiting for OSRM. Our own part takes
+less than 0.2 seconds, even from coast to coast. A repeated trip takes a few milliseconds.
 
 ## Assumptions
 
 - The task does not say how much fuel is in the tank at the start. The default is a full tank,
   and `start_gallons` changes it.
 - The total pays for every mile: distance / 10 gallons. Fuel bought at a stop costs the price of
-  that station. Fuel that was already in the tank costs the average price of the file, because
-  we do not know where it was bought. `starting_fuel` shows this part.
-- The tank holds 500 miles, but the plan drives at most 475 between two stops. The other 25
-  leave room for the drive between the route and a station.
-- 3,464 of 6,623 stations are placed at their highway exit. The exit number is matched to the
-  closest exit with that number within 20 miles of the city. The other addresses are mostly
-  crossroads like "US-87", so those stations are placed at the centre of their city.
-  The field `position` in the answer says which one it is.
+  that station. Fuel that was already in the tank costs the average price of all US stations in
+  the file, 3.415 dollars, because we do not know where it was bought. `starting_fuel` shows
+  this part.
+- The tank holds 500 miles, but the plan keeps 25 of them as a reserve for the drive to a
+  station. It uses all 500 only when the trip is not possible with the reserve, or when that
+  avoids a stop for less than 5 gallons. `reserve_miles` in the answer is the reserve that the
+  plan kept. With less than 2.5 gallons at the start, there is less to keep.
+- 3,540 of 6,623 stations are placed at the closest exit with the number in their address, within
+  20 miles of the city. The list of exits has no highway names, and about 400 stations have more
+  than one possible exit, so some of them are placed on another highway. The other addresses are
+  mostly road names like "US-87", so those stations are placed at the centre of their city. The
+  field `position` in the answer says which one it is.
 - With little fuel at the start, the driver can fill up before leaving at the closest station
   within 15 miles. It counts as mile 0.
-- When the file lists one station with several prices, the middle one is used, because
-  the file does not say which is newest.
-- A stop must save at least 5 dollars to be worth it. This is only used to choose stops and
-  is not in the total. Change `STOP_PENALTY_USD` to 0 for the lowest price with more stops.
-- The short drive from the route to a station is not counted.
+- When the file lists one station with several prices, the middle one is used, or the lower one
+  of two, because the file does not say which is newest.
+- The 5 dollars for each stop, and the drive to the station, are only used to choose stops. They
+  are not in the total. Change `STOP_PENALTY_USD` to 0 for a lower price with more stops.
 - The price file has only 8 stations in California, all in the far south. Some west coast trips,
-  like Los Angeles to Seattle, have a gap longer than one tank, so the answer is a 422 error
-  that says where the gap is.
+  like Los Angeles or San Francisco to Seattle, have a gap longer than one tank, so the answer
+  is a 422 error that says where the gap is.
+- OSRM gives the fastest road for a car. Truck limits, like low bridges, are not checked.
 - A route may pass through Canada, but fuel is only bought in the USA.
 
 For production I would run our own OSRM and Nominatim servers, because the public ones are
-meant for light use, and use Redis for the cache.
+meant for light use, use Redis so that all server processes share the cache, and limit the
+requests per user. Set `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS`.
 
 ## Data
 

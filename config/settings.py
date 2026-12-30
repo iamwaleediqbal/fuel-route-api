@@ -95,6 +95,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "EXCEPTION_HANDLER": "fuel.views.framework_error",
 }
 
 # Free map APIs, no key needed.
@@ -106,11 +107,13 @@ ADDRESS_CACHE_SECONDS = 24 * 60 * 60
 
 # Vehicle.
 MAX_RANGE_MILES = 500
-SAFETY_MILES = 25  # never planned for, to leave room for the drive to a station
+SAFETY_MILES = 25       # kept in the tank for the drive to a station
+SMALL_STOP_GALLONS = 5  # the reserve is used if that avoids a stop smaller than this
 MILES_PER_GALLON = 10
-FULL_TANK_GALLONS = MAX_RANGE_MILES // MILES_PER_GALLON
+FULL_TANK_GALLONS = int(MAX_RANGE_MILES / MILES_PER_GALLON)
 
 # How we choose stations.
+MAX_MILES_TO_ROAD = 10         # a start or finish further from any road is refused
 MAX_MILES_OFF_ROUTE = 3        # for a station placed at its highway exit
 MAX_MILES_OFF_ROUTE_CITY = 10  # for a station we only know the city of
 START_AREA_MILES = 15          # stations this close can be used before leaving

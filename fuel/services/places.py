@@ -46,12 +46,15 @@ def find_place(text):
 
 
 def _from_city_table(text):
-    """"Chicago, IL", "Chicago, Illinois", "Chicago, IL, USA" or just "Chicago"."""
+    """"Chicago, IL", "Chicago IL", "Chicago, Illinois", "Chicago, IL, USA" or "Chicago"."""
     parts = [part.strip() for part in text.split(",")]
     if parts[-1].lower() in USA_NAMES:
         parts.pop()
     cities = City.objects.filter(country="US")
 
+    no_comma = re.fullmatch(r"(.+) ([A-Za-z]{2})", parts[0]) if len(parts) == 1 else None
+    if no_comma and no_comma[2].upper() in US_STATES:
+        parts = [no_comma[1], no_comma[2]]
     if len(parts) == 1:
         # Only a name: use it when it is a big city, otherwise let the address search decide.
         city = cities.filter(key=city_key(parts[0]), population__gte=BIG_CITY).order_by(
@@ -66,6 +69,15 @@ def _from_city_table(text):
     else:
         return None
     return city and Place(str(city), city.latitude, city.longitude)
+
+
+def _is_canadian_city(text):
+    """CA is California, but also Canada: "Toronto, CA" and "Toronto, Ontario, CA"."""
+    parts = [part.strip() for part in text.split(",")]
+    named = City.objects.filter(key=city_key(parts[0]))
+    return (len(parts) > 1 and parts[-1].upper() == "CA"
+            and named.filter(country="CA", population__gte=BIG_CITY).exists()
+            and not named.filter(country="US", state="CA").exists())
 
 
 def _names_the_usa(text):
@@ -86,13 +98,18 @@ def _from_address(text):
     key = "address:" + hashlib.sha256(" ".join(text.lower().split()).encode()).hexdigest()
     place = cache.get(key)
     if place is None:
-        only_usa = _names_the_usa(text)
+        only_usa = _names_the_usa(text) and not _is_canadian_city(text)
         found = search_address(text, only_usa)
         if found is None:
             raise PlaceNotFound(f'Could not find "{text}" in the USA.')
         *place, country = found
         if not only_usa and country != "United States":
-            raise PlaceNotFound(f'"{text}" is in {country or "another country"}, not in the USA.')
+            message = f'"{text}" is in {country or "another country"}, not in the USA.'
+            city = City.objects.filter(country="US", key=city_key(text)).order_by(
+                "-population").first()
+            if city:  # "Santa Fe" alone finds the one in Argentina
+                message += f' For the city in the USA, write "{city}".'
+            raise PlaceNotFound(message)
         place = Place(*place)
         cache.set(key, place, settings.ADDRESS_CACHE_SECONDS)
     return place
