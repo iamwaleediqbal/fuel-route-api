@@ -4,7 +4,7 @@ from django.db import models
 class City(models.Model):
     """City coordinates, so most places need no API call.
 
-    Cities of Canada and Mexico are here too, to refuse coordinates that are closer to them.
+    Cities of Canada and Mexico are here too, to know which coordinates are close to a border.
     Those of Canada also place the Canadian stations.
     """
 

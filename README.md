@@ -6,8 +6,8 @@ to fuel up on the way, and the total money spent on fuel.
 - Django 6.1 and Django REST Framework
 - Free map services with no key: OSRM for routing, Nominatim for addresses and small towns,
   Leaflet and OpenStreetMap for the map page
-- One map API call for a new trip between cities, one more for each full address or small town
-  (so three at most), none for a repeated trip
+- One map API call for a new trip between cities, one more for each full address, small town
+  or point near a border (so three at most), none for a repeated trip
 
 ## Run it
 
@@ -59,7 +59,7 @@ Or import `postman_collection.json` into Postman. It has three example requests.
 | --- | --- | --- |
 | City of 20,000 people or more | `Chicago, IL`, `Chicago IL` or `Chicago, Illinois` | none |
 | Only the name of such a city | `Chicago`, the largest US city with that name | none |
-| Coordinates | `41.88,-87.63` | none |
+| Coordinates | `41.88,-87.63` | none, or one near a border, south of latitude 28, in Alaska or in Hawaii |
 | Smaller town, address or landmark | `Holly Springs, MS`, `350 5th Ave, New York, NY` | one, then remembered for a day |
 
 The answer for this trip, with the route shortened:
@@ -121,18 +121,17 @@ Errors are `{"error": "a sentence that says what is wrong"}`:
    Nominatim, because some states have two with the same name and our table can have the wrong
    one. If Nominatim does not know the town, our table is used. Addresses are searched in the
    whole world, and a place outside the USA is refused. Only a ZIP code is searched just in the
-   USA, because other countries have the same numbers. Coordinates are in the USA when the
-   closest city in our table is, so a point very close to the border, or far from any city in the
-   north of Alaska, can be judged wrong.
+   USA, because other countries have the same numbers. For coordinates near a border, Nominatim
+   tells us the country, because the closest city can be on the other side of it.
 3. One OSRM call gives the route.
 4. NumPy finds the stations within 3 miles of the road, and their mile on the trip.
 5. The optimizer finds the cheapest plan: at each station it keeps the lowest cost for every
    possible fuel level. An extra stop must save at least 5 dollars.
 6. The route is cached for one hour, so the same trip again, or its map, does not call OSRM.
 
-A new trip between cities takes about 1 to 2 seconds, and each address or small town adds about
-one second. Almost all of it is waiting for the map services. Our own part takes about 0.1 seconds,
-even from coast to coast, so a repeated trip is that fast.
+A new trip between cities takes about 1 to 2 seconds, and each address, small town or point near a
+border adds about one second. Almost all of it is waiting for the map services. Our own part takes
+about 0.1 seconds, even from coast to coast, so a repeated trip is that fast.
 
 ## Assumptions
 

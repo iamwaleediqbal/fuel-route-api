@@ -1,7 +1,7 @@
 """The only file that talks to the free map APIs.
 
 get_route       one call for each new trip
-search_address  one call for each full address or small town, none for a city or coordinates
+search_address  one call for each full address, small town, or coordinates near a border
 So a trip needs one call, or up to three with two of those. When a service is busy, the call
 is tried once more.
 """

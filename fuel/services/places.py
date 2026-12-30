@@ -1,7 +1,6 @@
 """Turn what the user typed into coordinates: a city, coordinates or a full address."""
 
 import hashlib
-import math
 import re
 from dataclasses import dataclass
 
@@ -107,15 +106,17 @@ def _search(text, **limits):
 
 
 def _from_coordinates(latitude, longitude):
-    """The point is in the USA if the closest city is in the USA."""
-    # Only cities within about 70 miles, so that we do not read the whole table.
-    nearby = City.objects.filter(
+    """Only near a border, or in Alaska or Hawaii, we must ask in which country the point is."""
+    text = f"{latitude},{longitude}"
+    if not _is_far_from_a_border(latitude, longitude):
+        _from_address(text)  # refuses a place outside the USA
+    return Place(text, latitude, longitude)
+
+
+def _is_far_from_a_border(latitude, longitude):
+    """North of the Bahamas, south of Canada, and all cities within about 70 miles are American."""
+    countries = City.objects.filter(
         latitude__range=(latitude - 1, latitude + 1),
         longitude__range=(longitude - 1.5, longitude + 1.5),
-    ).values_list("latitude", "longitude", "country")
-    shrink = math.cos(math.radians(latitude))  # degrees of longitude are shorter in the north
-    closest = min(nearby, default=None, key=lambda city: math.hypot(
-        city[0] - latitude, (city[1] - longitude) * shrink))
-    if closest is None or closest[2] != "US":
-        raise PlaceNotFound(f"{latitude},{longitude} is not in the USA.")
-    return Place(f"{latitude},{longitude}", latitude, longitude)
+    ).values_list("country", flat=True).distinct()
+    return 28 < latitude < 49 and set(countries) == {"US"}

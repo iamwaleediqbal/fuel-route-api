@@ -177,7 +177,7 @@ class RouteApiTests(TestCase):
                 self.assertNotContains(answer, "ErrorDetail", status_code=400)
 
     def test_bad_input_never_reaches_the_map_api(self):
-        for start in ["", "Toronto, ON", "51.5,-0.12", "42.30,-83.02"]:
+        for start in ["", "Toronto, ON"]:
             with self.subTest(start=start):
                 self.assertEqual(self.ask(start=start).status_code, 400)
         self.map_api.assert_not_called()
@@ -208,6 +208,25 @@ class RouteApiTests(TestCase):
                 self.assertIn("is in Canada, not in the USA", answer.json()["error"])
                 self.assertEqual(self.map_api.call_count, 1)  # no route is asked for
                 self.assertNotIn("countrycodes", self.map_api.call_args.kwargs["params"])
+
+    def test_coordinates_near_a_border_are_checked_with_the_address_service(self):
+        route = self.map_api.return_value
+        for country, status, calls in [("Canada", 400, 1), ("United States", 200, 2)]:
+            with self.subTest(country=country):
+                cache.clear()
+                self.map_api.reset_mock()
+                found = Mock(status_code=200, json=lambda: [{
+                    "display_name": "Riverside", "lat": "42.3", "lon": "-83.0",
+                    "address": {"country": country}}])
+                self.map_api.side_effect = lambda url, **kwargs: (
+                    found if "search" in url else route)
+                # The closest city is Detroit, but that does not say on which side the point is.
+                self.assertEqual(self.ask(start="42.32,-83.04").status_code, status)
+                self.assertEqual(self.map_api.call_count, calls)
+
+    def test_coordinates_far_from_a_border_need_no_extra_call(self):
+        self.assertEqual(self.ask(start="40.0,-100.0").status_code, 200)
+        self.assertEqual(self.map_api.call_count, 1)
 
     def test_a_small_town_is_found_by_the_address_search(self):
         City.objects.create(name="Holly Springs", key="hollysprings", state="MS", country="US",
