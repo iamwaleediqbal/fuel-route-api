@@ -1,12 +1,12 @@
 {
   "info": {
     "name": "Fuel route API",
-    "description": "Plans a road trip between two places in the USA. The answer has the route, the cheapest places to stop for fuel, the total cost of the fuel, and a link to a map.\n\n## Before you send a request\n\nStart the server in the project folder, and leave it running:\n\n    python3 start.py\n\nIt runs at `http://127.0.0.1:8000`. No key or login is needed.\n\n## The request\n\n`GET /api/route/?start=...&finish=...`\n\n`start` and `finish` can be a city (`Chicago, IL`), only a city name (`Denver`), a street address, a landmark or coordinates (`41.88,-87.63`). Both must be inside the USA.\n\n## The answer\n\n| Field | Meaning |\n| --- | --- |\n| `map_url` | Opens the same trip on a map. Open it in a browser. |\n| `start`, `finish` | The two places that were understood, with coordinates |\n| `distance_miles`, `drive_hours` | Length of the trip, and time on the road without breaks |\n| `total_gallons_used` | Distance / 10, because the vehicle drives 10 miles per gallon |\n| `total_fuel_cost` | Cost of all fuel for the trip, in US dollars: `starting_fuel` + `paid_at_stops` |\n| `starting_fuel` | The part of the first full tank that is used, at the average US price |\n| `paid_at_stops` | What is paid at the fuel stops |\n| `fuel_stops` | Where to stop, in driving order, with price, gallons and cost. Empty when one tank is enough. |\n| `route` | The road as a GeoJSON line |\n\n## Errors\n\nEvery error is a JSON object with one `error` text.\n\n| Status | Meaning |\n| --- | --- |\n| 400 | A location is missing, unknown or outside the USA |\n| 422 | There is no road, or no fuel station within one tank |\n| 502 | A free map service did not answer. Send the request again. |\n| 503 | The fuel prices are not loaded |\n\nA new trip takes about 1 to 3 seconds, most of it waiting for the free map services. The same trip again takes less than 0.1 seconds.",
+    "description": "Plans a road trip between two places in the USA. The answer has the route, the cheapest places to stop for fuel, the total cost of the fuel, and a link to a map.\n\n## Before you send a request\n\nStart the server in the project folder, and leave it running:\n\n    python3 start.py\n\nIt runs at `http://127.0.0.1:8000`. No key or login is needed.\n\n## The request\n\n`GET /api/route/?start=...&finish=...`\n\n`start` and `finish` can be a city (`Chicago, IL`), only a city name (`Denver`), a street address, a landmark or coordinates (`41.88,-87.63`). Both must be inside the USA.\n\n## The answer\n\n| Field | Meaning |\n| --- | --- |\n| `map_url` | Opens the same trip on a map. Open it in a browser. |\n| `start`, `finish` | The two places that were understood, with coordinates |\n| `distance_miles`, `drive_hours` | Length of the trip, and time on the road without breaks |\n| `total_gallons_used` | Distance / 10, because the vehicle drives 10 miles per gallon |\n| `total_fuel_cost` | Cost of all fuel for the trip, in US dollars: `starting_fuel` + `paid_at_stops` |\n| `starting_fuel` | The part of the first full tank that is used, at the average US price |\n| `paid_at_stops` | What is paid at the fuel stops |\n| `fuel_stops` | Where to stop, in driving order, with price, gallons and cost. Empty when one tank is enough. |\n| `route` | The road as a GeoJSON line |\n\nEach item of `fuel_stops` has:\n\n| Field | Meaning |\n| --- | --- |\n| `stop` | Its number on the trip, from 1 |\n| `name`, `address`, `city`, `state` | The station, as in the price file |\n| `latitude`, `longitude` | Where it is shown on the map |\n| `position` | `highway exit` or `city centre`: how exactly the station could be placed |\n| `mile` | Miles from the start of the trip |\n| `price_per_gallon`, `gallons`, `cost` | The price, how much to buy, and what it costs |\n\n## Errors\n\nEvery error is a JSON object with one `error` text.\n\n| Status | Meaning |\n| --- | --- |\n| 400 | A location is missing, unknown or outside the USA |\n| 405 | A request that changes data, like POST |\n| 422 | There is no road, or no fuel station within one tank |\n| 502 | A free map service did not answer. Send the request again. |\n| 503 | The fuel prices are not loaded |\n\nA new trip takes about 1 to 3 seconds, most of it waiting for the free map services. The same trip again takes less than 0.1 seconds.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "1. Chicago to San Antonio (send it twice)",
+      "name": "1. Chicago to San Antonio",
       "request": {
         "method": "GET",
         "header": [],
@@ -38,7 +38,7 @@
             }
           ]
         },
-        "description": "A trip between two cities that needs two fuel stops.\n\n**Expect:** 200, about 1,239 miles, a total of about $384, of which $213 is paid at the stops in Steele, MO and Hooks, TX.\n\n**Send it twice.** The first time makes one map call. The second time takes less than 0.1 seconds, because the road is kept for one hour."
+        "description": "A trip between two cities that needs two fuel stops.\n\n**Result:** 200, about 1,239 miles, a total of about $384, of which $213 is paid at the stops in Steele, MO and Hooks, TX.\n\nA new trip makes one map call. The road is then kept for one hour, so the same request again makes no map call and takes less than 0.1 seconds."
       }
     },
     {
@@ -74,7 +74,7 @@
             }
           ]
         },
-        "description": "From coast to coast. A full tank is enough for 500 miles, so this trip needs several stops.\n\n**Expect:** 200, about 2,794 miles, 6 fuel stops and a total of about $873. No part between two stops is longer than 500 miles."
+        "description": "From coast to coast. A full tank is enough for 500 miles, so this trip needs several stops.\n\n**Result:** 200, about 2,794 miles, 6 fuel stops and a total of about $873. No part between two stops is longer than 500 miles."
       }
     },
     {
@@ -110,7 +110,7 @@
             }
           ]
         },
-        "description": "Two full street addresses, from the Willis Tower to the White House. Each address is looked up once and remembered for a day, so this trip makes three map calls: two for the addresses and one for the route.\n\n**Expect:** 200, about 697 miles, one fuel stop in North Jackson, OH and a total of about $231."
+        "description": "Two full street addresses, from the Willis Tower to the White House. Each address is looked up once and remembered for a day, so this trip makes three map calls: two for the addresses and one for the route.\n\n**Result:** 200, about 697 miles, one fuel stop in North Jackson, OH and a total of about $231."
       }
     },
     {
@@ -146,7 +146,7 @@
             }
           ]
         },
-        "description": "The start is in Canada, so the trip is refused before any map call.\n\n**Expect:** 400 and `ON is not a US state.`"
+        "description": "The start is in Canada, so the trip is refused before any map call.\n\n**Result:** 400 and `ON is not a US state.`"
       }
     },
     {
@@ -182,7 +182,7 @@
             }
           ]
         },
-        "description": "A small town and a landmark. Both are looked up with the address service.\n\n**Expect:** 200, about 1,082 miles, fuel stops in Lebanon, TN and Staunton, VA, and a total of about $339."
+        "description": "A small town and a landmark. Both are looked up with the address service.\n\n**Result:** 200, about 1,082 miles, fuel stops in Lebanon, TN and Staunton, VA, and a total of about $339."
       }
     },
     {
@@ -218,7 +218,7 @@
             }
           ]
         },
-        "description": "City names without a state. The largest US city with that name is used.\n\n**Expect:** 200, `Denver, CO` to `Houston, TX`, about 1,035 miles, 2 fuel stops and a total of about $316."
+        "description": "City names without a state. The largest US city with that name is used.\n\n**Result:** 200, `Denver, CO` to `Houston, TX`, about 1,035 miles, 2 fuel stops and a total of about $316."
       }
     },
     {
@@ -254,7 +254,7 @@
             }
           ]
         },
-        "description": "Latitude and longitude, from Chicago to Dallas. Points far from a border need no extra call.\n\n**Expect:** 200, about 968 miles, one fuel stop in Osceola, AR and a total of about $311."
+        "description": "Latitude and longitude, from Chicago to Dallas. Points far from a border need no extra call.\n\n**Result:** 200, about 968 miles, one fuel stop in Osceola, AR and a total of about $311."
       }
     },
     {
@@ -290,7 +290,7 @@
             }
           ]
         },
-        "description": "Start and finish are in the USA, but the fastest road goes through Canada. Stations there count too.\n\n**Expect:** 200, about 1,136 miles, fuel stops in Kingston, ON and Flint, MI, and a total of about $381."
+        "description": "Start and finish are in the USA, but the fastest road goes through Canada. Stations there count too.\n\n**Result:** 200, about 1,136 miles, fuel stops in Kingston, ON and Flint, MI, and a total of about $381."
       }
     },
     {
@@ -326,7 +326,7 @@
             }
           ]
         },
-        "description": "A street address in Canada. The address service says in which country it is.\n\n**Expect:** 400 and a message that the address is in Canada, not in the USA."
+        "description": "A street address in Canada. The address service says in which country it is.\n\n**Result:** 400 and a message that the address is in Canada, not in the USA."
       }
     },
     {
@@ -362,7 +362,7 @@
             }
           ]
         },
-        "description": "A point in Windsor, on the river across from Detroit. The closest city is in the USA, so near a border the address service is asked for the country.\n\n**Expect:** 400 and a message that the point is in Canada, not in the USA."
+        "description": "A point in Windsor, on the river across from Detroit. The closest city is in the USA, so near a border the address service is asked for the country.\n\n**Result:** 400 and a message that the point is in Canada, not in the USA."
       }
     },
     {
@@ -398,7 +398,7 @@
             }
           ]
         },
-        "description": "The price file has very few stations on the west coast, so this trip has a gap longer than one tank. The API says where the gap is and does not invent a stop.\n\n**Expect:** 422 and a message with the gap, from mile 0 to about mile 877."
+        "description": "The price file has very few stations on the west coast, so this trip has a gap longer than one tank. The API says where the gap is.\n\n**Result:** 422 and a message with the gap, from mile 0 to about mile 877."
       }
     }
   ]
