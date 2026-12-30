@@ -19,8 +19,8 @@ MAX_MILES_FROM_CITY = 20
 
 
 def exit_numbers(address):
-    """"I-44, EXIT 283 & US-69" gives ["283"]. "I-290 EXIT 18A" gives ["18A", "18"]."""
-    match = re.search(r"EXITS?\s*#?\s*(\d+)\s*-?\s*([A-Z]?)\b", address.upper())
+    """"I-44, EXIT 283 & US-69" gives ["283"]. "I-290 EX 18A" gives ["18A", "18"]."""
+    match = re.search(r"(?:EXITS?|\bEXT?)[\s,.#-]*(\d+)\s*-?\s*([A-Z]?)\b", address.upper())
     if not match:
         return []
     number, letter = match.groups()

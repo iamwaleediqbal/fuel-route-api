@@ -88,6 +88,26 @@ class RouteApiTests(TestCase):
             with self.subTest(gallons=gallons):
                 self.assertEqual(self.ask(start_gallons=gallons).status_code, 400)
 
+    def test_empty_tank_uses_the_closest_station_not_the_cheapest(self):
+        FuelStation.objects.create(opis_id=4, name="Cheap but 14 miles away", address="", city="X",
+                                   state="KS", price=1.5, at_exit=True, latitude=40.2,
+                                   longitude=-100)
+        body = self.ask(start_gallons=0).json()
+        self.assertEqual(body["fuel_stops"][0]["name"], "Near start")
+
+    def test_input_errors_are_plain_text(self):
+        for view in ["route", "map"]:
+            with self.subTest(view=view):
+                answer = self.ask(view=view, start=" ", start_gallons=60)
+                self.assertContains(answer, "start: This field may not be blank.", status_code=400)
+                self.assertContains(answer, "start_gallons: Ensure", status_code=400)
+                self.assertNotContains(answer, "ErrorDetail", status_code=400)
+
+    def test_blank_start_gallons_means_a_full_tank_and_the_map_link_opens(self):
+        body = self.ask(start_gallons="").json()
+        self.assertEqual(body["starting_fuel"]["gallons_in_tank"], 50)
+        self.assertEqual(self.client.get(body["map_url"]).status_code, 200)
+
     def test_bad_input_never_reaches_the_map_api(self):
         for start in ["", "Toronto, ON", "51.5,-0.12", "42.30,-83.02"]:
             with self.subTest(start=start):

@@ -37,7 +37,7 @@ def average_price():
 
 
 def station_near(place, radius):
-    """The cheapest station within the radius, or None."""
+    """The closest station within the radius, or None."""
     stations, coordinates = _all_stations()
     scale = [MILES_PER_DEGREE * np.cos(np.radians(place.latitude)), MILES_PER_DEGREE]
     offset = (coordinates - [place.longitude, place.latitude]) * scale
@@ -46,7 +46,7 @@ def station_near(place, radius):
     near = np.flatnonzero(distance <= radius)
     if not len(near):
         return None
-    best = min(near, key=lambda i: (stations[i].price, distance[i]))
+    best = min(near, key=lambda i: (distance[i], stations[i].price))
     return RouteStation(stations[best], 0.0)
 
 

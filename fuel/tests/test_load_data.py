@@ -16,6 +16,9 @@ class ExitTests(SimpleTestCase):
         for address, expected in [("I-44, EXIT 283 & US-69", ["283"]),
                                   ("I-290 EXIT 18A", ["18A", "18"]),
                                   ("I-80 EXIT 395 AT MILE 395", ["395"]),
+                                  ("I-80 EX 360", ["360"]), ("I-10 EXIT, 139", ["139"]),
+                                  ("I-35 EXT 138C", ["138C", "138"]), ("US-30 EXIT-202", ["202"]),
+                                  ("I-65, RAYMOND EXIT", []), ("TEXAS 12", []),
                                   ("US-87", [])]:
             with self.subTest(address=address):
                 self.assertEqual(exit_numbers(address), expected)

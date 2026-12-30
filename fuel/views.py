@@ -17,10 +17,11 @@ ERROR_STATUS = {PlaceNotFound: 400, NoRouteFound: 422, OutOfRange: 422, RoutingE
 
 
 def _plan(params):
-    """Returns (trip, None) or (None, (message or field errors, status))."""
+    """Returns (trip, None) or (None, (message, status))."""
     form = TripRequest(data=params)
     if not form.is_valid():
-        return None, (form.errors, 400)
+        message = " ".join(f"{field}: {errors[0]}" for field, errors in form.errors.items())
+        return None, (message, 400)
     try:
         return plan_trip(**form.validated_data), None
     except tuple(ERROR_STATUS) as error:
@@ -43,7 +44,7 @@ def map_view(request):
     """A small form, and the same trip drawn on a map."""
     if not request.GET:
         return render(request, "fuel/map.html")
-    trip, problem = _plan(request.GET.dict())
+    trip, problem = _plan(request.GET)
     status = problem[1] if problem else 200
     return render(request, "fuel/map.html",
                   {"asked": request.GET, "trip": trip, "error": problem and problem[0]},

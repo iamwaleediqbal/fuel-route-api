@@ -92,10 +92,12 @@ Errors: 400 for a wrong place, 422 when no route or no reachable station exists,
   we do not know where it was bought. `starting_fuel` shows this part.
 - The tank holds 500 miles, but the plan drives at most 475 between two stops. The other 25
   leave room for the drive between the route and a station.
-- 3,453 of 6,623 stations are placed at their highway exit. The exit number is matched to the
+- 3,464 of 6,623 stations are placed at their highway exit. The exit number is matched to the
   closest exit with that number within 20 miles of the city. The other addresses are mostly
   crossroads like "US-87", so those stations are placed at the centre of their city.
   The field `position` in the answer says which one it is.
+- With little fuel at the start, the driver can fill up before leaving at the closest station
+  within 15 miles. It counts as mile 0.
 - When the file lists one station with several prices, the middle one is used, because
   the file does not say which is newest.
 - A stop must save at least 5 dollars to be worth it. This is only used to choose stops and

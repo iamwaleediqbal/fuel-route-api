@@ -6,6 +6,7 @@ After that it only starts the server.
 
 import os
 import subprocess
+import sys
 import venv
 from pathlib import Path
 
@@ -18,6 +19,9 @@ def run(*arguments):
 
 
 if __name__ == "__main__":
+    if sys.version_info < (3, 12):  # checked first, so no .venv is made with the wrong version
+        sys.exit("This project needs Python 3.12 or newer. You are using Python "
+                 + sys.version.split()[0] + ".")
     if not PYTHON.exists():
         print("Creating .venv ...")
         venv.create(ROOT / ".venv", with_pip=True)
