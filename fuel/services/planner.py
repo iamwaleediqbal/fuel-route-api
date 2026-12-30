@@ -3,16 +3,10 @@
 from django.conf import settings
 from django.core.cache import cache
 
-from .map_api import NoRouteFound, get_routes
+from .map_api import get_route
 from .optimizer import plan_stops
-from .places import Place, find_place, miles_in_canada
+from .places import find_place
 from .stations import average_price, check_prices_loaded, stations_along
-
-# Lake Erie lies between Ohio and Buffalo, and Canada is on its north side. All roads around the
-# south of the lake, to Buffalo and to New York City, pass near Elyria.
-ELYRIA = Place("Elyria, OH", 41.40, -82.105)
-EAST_OF_LAKE = -79.4  # longitude
-NORTH_SHORE = 42.15, -80  # latitude and longitude
 
 
 def plan_trip(start, finish):
@@ -21,7 +15,7 @@ def plan_trip(start, finish):
 
     # The map call is the only slow part, so the road is what we keep.
     key = f"route:{start.latitude},{start.longitude};{finish.latitude},{finish.longitude}"
-    route = cache.get_or_set(key, lambda: _find_road(start, finish), settings.ROUTE_CACHE_SECONDS)
+    route = cache.get_or_set(key, lambda: get_route(start, finish), settings.ROUTE_CACHE_SECONDS)
 
     nearby = stations_along(route, settings.MAX_MILES_OFF_ROUTE)
     purchases = plan_stops(
@@ -33,33 +27,6 @@ def plan_trip(start, finish):
         stop_penalty=settings.STOP_PENALTY_USD,
     )
     return {"start": vars(start), "finish": vars(finish), **_describe(route, nearby, purchases)}
-
-
-def _find_road(start, finish):
-    """The fastest road that stays inside the USA, with one call.
-
-    The fastest road can be a shortcut through Canada, north of Lake Erie. We see that before the
-    call, and ask for the road south of the lake instead, through Elyria, Ohio.
-    """
-    if _is_north_of_lake_erie(start, finish):
-        roads = get_routes(start, ELYRIA, finish)
-    else:
-        roads = get_routes(start, finish)
-    for road in roads:
-        if miles_in_canada(road) < settings.CANADA_SHORTCUT_MILES:
-            return road
-    raise NoRouteFound("The map service found no road between these places that stays inside "
-                       "the USA.")
-
-
-def _is_north_of_lake_erie(start, finish):
-    """Does a straight line between the places pass the lake on its Canadian side?"""
-    west, east = sorted((start, finish), key=lambda place: place.longitude)
-    if west.longitude > ELYRIA.longitude or east.longitude < EAST_OF_LAKE:
-        return False  # not on opposite sides of the lake
-    latitude, longitude = NORTH_SHORE
-    slope = (east.latitude - west.latitude) / (east.longitude - west.longitude)
-    return west.latitude + slope * (longitude - west.longitude) > latitude
 
 
 def _describe(route, nearby, purchases):

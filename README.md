@@ -113,21 +113,18 @@ Errors are `{"error": "a sentence that says what is wrong"}`:
 
 ## How it works
 
-1. `load_data` reads the price file once, removes stations outside the USA, merges repeated
-   stations and saves each one with coordinates. Three are skipped, because their city is not in
-   our table. No station is looked up during a request. The file has no coordinates, but about
-   half of the addresses name a highway exit ("I-44, EXIT 283"), so those stations are placed at
-   the closest exit with that number.
+1. `load_data` reads the price file once, merges repeated stations and saves each one with
+   coordinates. 15 are skipped, because their city is not in our table. No station is looked up
+   during a request. The file has no coordinates, but about half of the addresses name a highway
+   exit ("I-44, EXIT 283"), so those stations are placed at the closest exit with that number.
 2. A city is found in our own table. Small towns, under 20,000 people, are looked up with
    Nominatim, because some states have two with the same name and our table can have the wrong
    one. If Nominatim does not know the town, our table is used. Addresses are searched in the
    whole world, and a place outside the USA is refused. Only a ZIP code is searched just in the
    USA, because other countries have the same numbers. Coordinates are in the USA when the
-   closest city in our table is, so a point very close to the border can be judged wrong.
-3. One OSRM call gives the fastest road and its alternatives, and we take the fastest one that
-   stays inside the USA. Between places like Detroit and Buffalo, all of them can be a shortcut
-   through Canada. We see that from the coordinates before the call: when a straight line passes
-   north of Lake Erie, we ask for the road south of the lake, through Elyria, Ohio.
+   closest city in our table is, so a point very close to the border, or far from any city in the
+   north of Alaska, can be judged wrong.
+3. One OSRM call gives the route.
 4. NumPy finds the stations within 3 miles of the road, and their mile on the trip.
 5. The optimizer finds the cheapest plan: at each station it keeps the lowest cost for every
    possible fuel level. An extra stop must save at least 5 dollars.
@@ -139,19 +136,17 @@ even from coast to coast, so a repeated trip is that fast.
 
 ## Assumptions
 
-The rules behind every answer. The numbers in rules 1, 2, 7, 8, 10, 12, 18 and 22 are
-settings in `config/settings.py`.
+The rules behind every answer. The numbers in rules 1, 7, 8, 10, 12, 18 and 22 are settings
+in `config/settings.py`.
 
 **The trip**
 
 1. The start and the finish are both inside the USA. Any other place is refused, and so
    is a place more than 10 miles from any road.
-2. The route stays inside the USA too. A short piece in Canada, under 100 miles, is allowed,
-   because Canada is recognized by its closest city and some US roads run right beside the border.
-   Mexico is not checked, so a road between two places right at that border can cross it.
-3. Some trips have no such road, like from Hawaii to the mainland, or from Alaska to any other
-   state. In the far north of Maine, the map service can offer only the road through Canada. The
-   answer is then a 422 error.
+2. The road between them can leave the USA when that is the fastest way, like from Detroit to
+   Buffalo through Canada. Border waiting times and travel documents are not considered.
+3. Some trips have no road at all, like from Hawaii to the mainland. The answer is then a 422
+   error.
 4. The route is the fastest road for a car. Truck limits, like low bridges, are not checked. The
    cheapest stops are found on that one road, so a longer road with cheaper fuel is not compared.
 5. Miles on a car ferry count as driven miles, for example from Nantucket to the mainland.
@@ -182,18 +177,22 @@ settings in `config/settings.py`.
 
 15. Every price comes from `data/fuel-prices.csv`. The file has no dates and does not name the
     kind of fuel, so the prices are used as they are, and every station is taken to be open.
-16. Fuel is only bought in the USA, so the Canadian stations in the file are left out.
+16. Fuel can be bought in Canada too, when the road goes through it. The file does not name a
+    currency, so every price is taken as US dollars per gallon.
 17. When the file lists one station with several prices, the middle one is used, or the lower one
     of two, because the file does not say which is newest.
 18. A station within 3 miles of the road counts as on the way. The short drive to it is not added.
-19. The file has no coordinates. 3,541 of 6,623 stations are placed at the closest exit with the
+    To be fast, about 1,000 points of the road are used, so on a very long trip a station right at
+    the 3 mile limit can be missed.
+19. The file has no coordinates. 3,541 of 6,723 stations are placed at the closest exit with the
     number in their address, within 20 miles of the city. The list of exits has no highway names,
     and about 400 stations have more than one possible exit, so some of them can be on another
-    highway. The other stations are placed at the centre of their city, and can be in the wrong
-    town when a small town shares its name with another one in the state.
+    highway. The other stations, and all in Canada, are placed at the centre of their city, and
+    can be in the wrong town when a small town shares its name with another one in the state.
 20. A stop is never invented. The file has only 8 stations in California, all in the far south, so
     some west coast trips, like Los Angeles or San Francisco to Seattle, have a gap longer than
-    one tank. The answer is then a 422 error that says where the gap is.
+    one tank. So do some long roads through Canada, like from Anchorage to Seattle. The answer is
+    then a 422 error that says where the gap is.
 
 **The map services**
 

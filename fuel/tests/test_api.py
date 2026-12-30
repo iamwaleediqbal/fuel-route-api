@@ -6,16 +6,14 @@ from django.test import TestCase
 from django.urls import reverse
 
 from fuel.models import City, FuelStation
-from fuel.services.places import _northern_cities, city_key
+from fuel.services.places import city_key
 from fuel.services.stations import _all_stations
 
 
-def osrm_answer(*roads):
-    """roads: miles, points, and then the miles and points of each alternative road."""
+def osrm_answer(miles, points):
     return Mock(status_code=200, json=lambda: {"code": "Ok", "routes": [{
         "distance": miles * 1609.344, "duration": 3600 * miles / 60,
-        "geometry": {"type": "LineString", "coordinates": points}}
-        for miles, points in zip(roads[::2], roads[1::2])]})
+        "geometry": {"type": "LineString", "coordinates": points}}]})
 
 
 class RouteApiTests(TestCase):
@@ -39,7 +37,6 @@ class RouteApiTests(TestCase):
     def setUp(self):
         cache.clear()
         _all_stations.cache_clear()
-        _northern_cities.cache_clear()
         patcher = patch("fuel.services.map_api.requests.get",
                         return_value=osrm_answer(600, [[-100, 40], [-88.65, 40]]))
         self.map_api = patcher.start()
@@ -66,11 +63,19 @@ class RouteApiTests(TestCase):
         self.assertEqual((body["paid_at_stops"], body["total_fuel_cost"]), (30, 155))
         self.assertIn("/map/?", body["map_url"])
 
-    def add_station(self, name, longitude, price):
+    def add_station(self, name, longitude, price, state="KS"):
         FuelStation.objects.create(opis_id=FuelStation.objects.count() + 1, name=name, address="",
-                                   city="X", state="KS", price=price, at_exit=True, latitude=40,
+                                   city="X", state=state, price=price, at_exit=True, latitude=40,
                                    longitude=longitude)
         _all_stations.cache_clear()
+
+    def test_can_buy_fuel_in_canada(self):
+        self.add_station("Canadian", -94.0, 2.0, state="ON")
+        body = self.ask().json()
+        self.assertEqual([(s["name"], s["state"]) for s in body["fuel_stops"]],
+                         [("Canadian", "ON")])
+        # The first tank was filled in the USA, so only US stations count for its price.
+        self.assertEqual(body["starting_fuel"]["price_per_gallon"], 2.5)
 
     def test_an_extra_stop_must_save_more_than_5_dollars(self):
         # 760 miles, so 26 gallons to buy. The new station is at mile 520, out of reach without
@@ -135,20 +140,6 @@ class RouteApiTests(TestCase):
         self.assertEqual(answer.status_code, 405)
         self.assertEqual(list(answer.json()), ["error"])
 
-    def test_takes_the_fastest_road_that_stays_inside_the_usa(self):
-        City.objects.create(name="London", key="london", state="ON", country="CA", latitude=43,
-                            longitude=-95, population=400_000)
-        canada = 550, [[-100, 40], [-95, 43], [-88.65, 40]]
-        usa = 600, [[-100, 40], [-88.65, 40]]
-        self.map_api.return_value = osrm_answer(*canada, *usa)
-        self.assertEqual(self.ask().json()["distance_miles"], 600)
-
-        cache.clear()
-        self.map_api.return_value = osrm_answer(*canada)
-        answer = self.ask()
-        self.assertEqual(answer.status_code, 422)
-        self.assertIn("stays inside the USA", answer.json()["error"])
-
     def test_another_start_or_finish_asks_for_another_road(self):
         self.ask()
         self.ask(start="Detroit, KS")
@@ -208,7 +199,7 @@ class RouteApiTests(TestCase):
             "address": {"country": "Canada"}}])
         City.objects.create(name="Toronto", key="toronto", state="ON", country="CA",
                             latitude=43.65, longitude=-79.38, population=2_600_000)
-        for start in ["Toronto, Ontario", "Toronto, Canada", "Toronto, CA",
+        for start in ["Toronto", "Toronto, Ontario", "Toronto, Canada", "Toronto, CA",
                       "Toronto, Ontario, CA"]:
             with self.subTest(start=start):
                 self.map_api.reset_mock()

@@ -7,6 +7,8 @@ import numpy as np
 
 from fuel.models import FuelStation
 
+from .us_states import US_STATES
+
 MILES_PER_DEGREE = 69.0
 
 
@@ -36,9 +38,12 @@ def check_prices_loaded():
 
 
 def average_price():
-    """Used for the fuel that is already in the tank, because we do not know what it cost."""
-    stations, _ = _all_stations()
-    return round(sum(station.price for station in stations) / len(stations), 3)
+    """Used for the fuel that is already in the tank, because we do not know what it cost.
+
+    Only US stations, because every trip starts in the USA.
+    """
+    prices = [station.price for station in _all_stations()[0] if station.state in US_STATES]
+    return round(sum(prices) / len(prices), 3)
 
 
 def stations_along(route, max_miles):
@@ -49,7 +54,7 @@ def stations_along(route, max_miles):
         return []
 
     # Ignore stations far outside the box around the route. This is cheap and removes most.
-    margin = max_miles / 20  # in degrees: in the USA one degree is always more than 20 miles
+    margin = max_miles / 20  # in degrees: up to the north of Alaska, one is more than 20 miles
     inside = np.flatnonzero(
         ((coordinates >= points.min(axis=0) - margin)
          & (coordinates <= points.max(axis=0) + margin)).all(axis=1)

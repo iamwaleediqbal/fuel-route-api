@@ -113,4 +113,3 @@ MILES_PER_GALLON = 10
 MAX_MILES_OFF_ROUTE = 3  # a station this close to the road counts as on the way
 STOP_PENALTY_USD = 5     # a stop takes time, so an extra one must save at least this much
 MAX_MILES_TO_ROAD = 10   # a start or finish further from any road is refused
-CANADA_SHORTCUT_MILES = 100  # less than this is a US road beside the border

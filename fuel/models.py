@@ -5,6 +5,7 @@ class City(models.Model):
     """City coordinates, so most places need no API call.
 
     Cities of Canada and Mexico are here too, to refuse coordinates that are closer to them.
+    Those of Canada also place the Canadian stations.
     """
 
     name = models.CharField(max_length=200)

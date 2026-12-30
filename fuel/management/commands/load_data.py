@@ -15,6 +15,9 @@ from fuel.services.places import city_key
 
 
 MAX_MILES_FROM_CITY = 20
+# The city file has numbers for the provinces of Canada, the price file has letters.
+PROVINCES = {"01": "AB", "02": "BC", "03": "MB", "04": "NB", "05": "NL", "07": "NS", "08": "ON",
+             "09": "PE", "10": "QC", "11": "SK", "12": "YT", "13": "NT", "14": "NU"}
 
 
 def exit_number(address):
@@ -53,22 +56,24 @@ class Command(BaseCommand):
         self.load_stations(cities, self.read_exits())
 
     def load_cities(self):
-        """Returns the US cities by (state, key), to place the stations."""
+        """Returns the cities of the USA and Canada by (state, key), to place the stations."""
         cities = []
         with open(settings.BASE_DIR / "data/cities.csv", encoding="utf-8") as file:
             for row in csv.DictReader(file):
+                state = row["STATE"]
+                if row["COUNTRY"] == "CA":
+                    state = PROVINCES[state]
                 cities.append(City(
-                    name=row["NAME"], key=city_key(row["NAME"]), state=row["STATE"],
+                    name=row["NAME"], key=city_key(row["NAME"]), state=state,
                     country=row["COUNTRY"], latitude=float(row["LATITUDE"]),
                     longitude=float(row["LONGITUDE"]), population=int(row["POPULATION"])))
         City.objects.all().delete()
         City.objects.bulk_create(cities, batch_size=1000)
-        us_cities = {(city.state, city.key): city for city in cities if city.country == "US"}
-        self.stdout.write(f"Cities: {len(cities)} loaded, {len(us_cities)} in the USA")
-        return us_cities
+        self.stdout.write(f"Cities: {len(cities)} loaded")
+        return {(city.state, city.key): city for city in cities if city.country in ("US", "CA")}
 
     def read_exits(self):
-        """Returns the positions of all exits by number.
+        """Returns the positions of all US exits by number.
 
         4A and 4B are both exit 4, because they are almost always at the same place.
         """
@@ -86,19 +91,16 @@ class Command(BaseCommand):
             for row in csv.DictReader(file):
                 rows_by_id[int(row["OPIS Truckstop ID"])].append(row)
 
-        states = {state for state, key in cities}
-        stations, outside_us, unknown = [], 0, []
+        stations, unknown = [], []
         for opis_id, rows in rows_by_id.items():
             row = rows[0]
             state, city = row["State"].strip(), row["City"].strip()
-            if state not in states:
-                outside_us += 1  # Canada
-                continue
             place = cities.get((state, city_key(city)))
             if place is None:
                 unknown.append(f"{city}, {state}")
                 continue
-            exit_position = nearest_exit(row["Address"], place, exits)
+            # We only have exits in the USA. A Canadian city can be close to one of them.
+            exit_position = place.country == "US" and nearest_exit(row["Address"], place, exits)
             latitude, longitude = exit_position or (place.latitude, place.longitude)
             stations.append(FuelStation(
                 opis_id=opis_id, name=" ".join(row["Truckstop Name"].split()),
@@ -107,14 +109,14 @@ class Command(BaseCommand):
                 # median_low always gives a price that is really in the file. Like at the pump,
                 # it has three decimals, so gallons * price is exactly the cost we show.
                 price=round(median_low(float(r["Retail Price"]) for r in rows), 3),
-                latitude=latitude, longitude=longitude, at_exit=exit_position is not None))
+                latitude=latitude, longitude=longitude, at_exit=bool(exit_position)))
 
         FuelStation.objects.all().delete()
         FuelStation.objects.bulk_create(stations, batch_size=1000)
         at_exit = sum(station.at_exit for station in stations)
         self.stdout.write(
             f"Stations: {len(stations)} loaded ({at_exit} placed at their highway exit, "
-            f"the rest at their city centre), {outside_us} outside the USA skipped, "
+            f"the rest at their city centre), "
             f"{len(unknown)} skipped because the city was not found")
         if unknown:
             self.stdout.write("Not found, for example: " + "; ".join(unknown[:10]))

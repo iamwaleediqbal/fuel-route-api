@@ -44,15 +44,17 @@ class LoadDataTests(TestCase):
             data = Path(folder) / "data"
             data.mkdir()
             (data / "cities.csv").write_text(
-                "NAME,STATE,COUNTRY,LATITUDE,LONGITUDE,POPULATION\nTomah,WI,US,43.98,-90.5,9000\n")
+                "NAME,STATE,COUNTRY,LATITUDE,LONGITUDE,POPULATION\nTomah,WI,US,43.98,-90.5,9000\n"
+                "Windsor,08,CA,42.3,-83.02,278000\n")
             (data / "us-exits.csv").write_text("EXIT,LATITUDE,LONGITUDE\n" + exits)
             (data / "fuel-prices.csv").write_text(
                 "OPIS Truckstop ID,Truckstop Name,Address,City,State,Rack ID,Retail Price\n"
                 + "".join(f"9,KWIK TRIP,{address},Tomah,WI,420,{price}\n" for price in prices)
-                + "10,CANADA STOP,HWY 1,Calgary,AB,50,4.5\n")
+                + "10,CANADA STOP,\"HWY 401, EXIT 13\",Windsor,ON,50,4.5\n"
+                + "11,UNKNOWN TOWN,HWY 1,Nowhere,ON,50,4.5\n")
             with self.settings(BASE_DIR=Path(folder)):
                 call_command("load_data", stdout=StringIO(), **options)
-        return FuelStation.objects.get()  # one station, so repeats and Canada are gone
+        return FuelStation.objects.get(state="WI")  # one, so the repeats are merged
 
     def test_a_repeated_station_gets_a_price_that_is_in_the_file(self):
         self.assertEqual(self.load([3.1, 3.4]).price, 3.1)
@@ -65,6 +67,13 @@ class LoadDataTests(TestCase):
                 station = self.load([3.1], address=address, exits="143A,43.99,-90.45\n")
                 self.assertEqual(
                     (station.latitude, station.longitude, station.at_exit), expected)
+
+    def test_a_canadian_station_goes_to_its_city_and_not_to_a_us_exit(self):
+        self.load([3.1], exits="13,42.31,-83.04\n")  # an exit in Detroit, 1 mile away
+        self.assertEqual(FuelStation.objects.count(), 2)  # the unknown town is skipped
+        station = FuelStation.objects.get(state="ON")
+        self.assertEqual((station.latitude, station.longitude, station.at_exit),
+                         (42.3, -83.02, False))
 
     def test_if_empty_does_not_load_twice(self):
         self.load([3.1])

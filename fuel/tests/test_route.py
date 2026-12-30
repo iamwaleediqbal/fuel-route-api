@@ -3,10 +3,9 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, TestCase
 
-from fuel.models import City, FuelStation
-from fuel.services.map_api import MAX_POINTS, Route, get_routes
-from fuel.services.places import Place, _northern_cities, miles_in_canada
-from fuel.services.planner import _find_road
+from fuel.models import FuelStation
+from fuel.services.map_api import MAX_POINTS, Route, get_route
+from fuel.services.places import Place
 from fuel.services.stations import _all_stations, stations_along
 
 EAST = 69 * math.cos(math.radians(40))  # miles in one degree of longitude at latitude 40
@@ -20,12 +19,12 @@ class GetRouteTests(SimpleTestCase):
         answer = Mock(status_code=200, json=lambda: {"code": "Ok", "routes": [{
             "distance": miles * 1609.344, "duration": 7200, "geometry": {"coordinates": points}}]})
         with patch("fuel.services.map_api.requests.get", return_value=answer) as call:
-            [route] = get_routes(Place("A", 40, -100), Place("B", 41, -99))
+            route = get_route(Place("A", 40, -100), Place("B", 41, -99))
 
         call.assert_called_once()
         self.assertTrue(call.call_args.args[0].endswith("/route/v1/driving/-100,40;-99,41"))
         self.assertEqual(call.call_args.kwargs["params"],
-                         {"overview": "full", "geometries": "geojson", "alternatives": 3})
+                         {"overview": "full", "geometries": "geojson"})
         self.assertTrue(call.call_args.kwargs["timeout"])
 
         self.assertLessEqual(len(route.points), MAX_POINTS + 1)
@@ -63,36 +62,3 @@ class StationsAlongTests(TestCase):
             self.add(f"south {miles}", -99.5, 40 - miles / 69)
             self.add(f"east {miles}", -99 + miles / EAST, 40.001)
         self.assertEqual([item.station.name for item in self.found()], ["south 2.9", "east 2.9"])
-
-
-class MilesInCanadaTests(TestCase):
-    def test_counts_the_part_that_is_closer_to_canadian_cities(self):
-        for name, country, longitude in [("Buffalo", "US", -79), ("London", "CA", -80.9),
-                                         ("Detroit", "US", -83)]:
-            City.objects.create(name=name, key=name.lower(), state="X", country=country,
-                                latitude=43, longitude=longitude, population=1)
-        _northern_cities.cache_clear()
-        self.addCleanup(_northern_cities.cache_clear)
-        points = [[-79, 43], [-83, 43]]  # the middle half is closer to London
-        self.assertEqual(miles_in_canada(Route(200, 4, points, [0, 200])), 100)
-        south = [[longitude, 41] for longitude, _ in points]  # Canada does not reach this far
-        self.assertEqual(miles_in_canada(Route(200, 4, south, [0, 200])), 0)
-
-
-class LakeErieTests(TestCase):
-    def test_goes_south_of_the_lake_with_one_call(self):
-        detroit, chicago = Place("Detroit", 42.33, -83.05), Place("Chicago", 41.85, -87.65)
-        buffalo, new_york = Place("Buffalo", 42.89, -78.88), Place("New York", 40.71, -74.01)
-        port_huron, hartford = Place("Port Huron", 42.97, -82.42), Place("Hartford", 41.76, -72.69)
-        houston, boston = Place("Houston", 29.76, -95.36), Place("Boston", 42.36, -71.06)
-        for start, finish, through_ohio in [
-            (detroit, buffalo, True), (buffalo, detroit, True), (port_huron, hartford, True),
-            (detroit, new_york, False), (houston, boston, False), (chicago, detroit, False),
-        ]:
-            with self.subTest(start=start.name, finish=finish.name), \
-                    patch("fuel.services.planner.get_routes") as get_routes:
-                get_routes.return_value = [Route(100, 2, [[-90, 40], [-89, 40]], [0, 100])]
-                _find_road(start, finish)
-                get_routes.assert_called_once()
-                middle = [place.name for place in get_routes.call_args.args[1:-1]]
-                self.assertEqual(middle, ["Elyria, OH"] if through_ohio else [])

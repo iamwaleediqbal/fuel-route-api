@@ -1,6 +1,6 @@
 """The only file that talks to the free map APIs.
 
-get_routes      one call for each new trip
+get_route       one call for each new trip
 search_address  one call for each full address or small town, none for a city or coordinates
 So a trip needs one call, or up to three with two of those. When a service is busy, the call
 is tried once more.
@@ -38,30 +38,26 @@ class Route:
     mile_at: list  # the mile of each point
 
 
-def get_routes(*places):
-    """The fastest road through the places, and up to 3 alternatives, in one call."""
-    points = ";".join(f"{place.longitude},{place.latitude}" for place in places)
-    data = _get_json(f"{settings.OSRM_URL}/route/v1/driving/{points}",
-                     {"overview": "full", "geometries": "geojson", "alternatives": 3})
+def get_route(start, finish):
+    url = (f"{settings.OSRM_URL}/route/v1/driving/"
+           f"{start.longitude},{start.latitude};{finish.longitude},{finish.latitude}")
+    data = _get_json(url, {"overview": "full", "geometries": "geojson"})
     try:
         if data["code"] in ("NoRoute", "NoSegment"):
             raise NoRouteFound("There is no driving route between these places.")
         # OSRM moves each place to the closest road, even when that is 100 miles away.
-        for place, waypoint in zip(places, data.get("waypoints", [])):
+        for place, waypoint in zip((start, finish), data.get("waypoints", [])):
             miles = waypoint["distance"] / METERS_PER_MILE
             if miles > settings.MAX_MILES_TO_ROAD:
                 raise NoRouteFound(f"{place.name} is {miles:.0f} miles from the closest road.")
-        return [_read_route(data["routes"][0]), *map(_read_route, data["routes"][1:])]
+        route = data["routes"][0]
+        miles, points = route["distance"] / METERS_PER_MILE, route["geometry"]["coordinates"]
+        mile_at = _mile_at(points, miles)
+        keep = _thin_out(len(points))
+        return Route(miles, route["duration"] / 3600,
+                     [points[i] for i in keep], [mile_at[i] for i in keep])
     except BAD_DATA as error:
         raise RoutingError("The map service could not make a route.") from error
-
-
-def _read_route(route):
-    miles, points = route["distance"] / METERS_PER_MILE, route["geometry"]["coordinates"]
-    mile_at = _mile_at(points, miles)
-    keep = _thin_out(len(points))
-    return Route(miles, route["duration"] / 3600,
-                 [points[i] for i in keep], [mile_at[i] for i in keep])
 
 
 def _mile_at(points, miles):
