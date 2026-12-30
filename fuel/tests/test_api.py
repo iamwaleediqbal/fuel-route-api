@@ -6,14 +6,16 @@ from django.test import TestCase
 from django.urls import reverse
 
 from fuel.models import City, FuelStation
-from fuel.services.places import city_key
+from fuel.services.places import _northern_cities, city_key
 from fuel.services.stations import _all_stations
 
 
-def osrm_answer(miles, points):
+def osrm_answer(*roads):
+    """roads: miles, points, and then the miles and points of each alternative road."""
     return Mock(status_code=200, json=lambda: {"code": "Ok", "routes": [{
         "distance": miles * 1609.344, "duration": 3600 * miles / 60,
-        "geometry": {"type": "LineString", "coordinates": points}}]})
+        "geometry": {"type": "LineString", "coordinates": points}}
+        for miles, points in zip(roads[::2], roads[1::2])]})
 
 
 class RouteApiTests(TestCase):
@@ -37,6 +39,7 @@ class RouteApiTests(TestCase):
     def setUp(self):
         cache.clear()
         _all_stations.cache_clear()
+        _northern_cities.cache_clear()
         patcher = patch("fuel.services.map_api.requests.get",
                         return_value=osrm_answer(600, [[-100, 40], [-88.65, 40]]))
         self.map_api = patcher.start()
@@ -131,6 +134,20 @@ class RouteApiTests(TestCase):
         answer = self.client.post(reverse("route"))
         self.assertEqual(answer.status_code, 405)
         self.assertEqual(list(answer.json()), ["error"])
+
+    def test_takes_the_fastest_road_that_stays_inside_the_usa(self):
+        City.objects.create(name="London", key="london", state="ON", country="CA", latitude=43,
+                            longitude=-95, population=400_000)
+        canada = 550, [[-100, 40], [-95, 43], [-88.65, 40]]
+        usa = 600, [[-100, 40], [-88.65, 40]]
+        self.map_api.return_value = osrm_answer(*canada, *usa)
+        self.assertEqual(self.ask().json()["distance_miles"], 600)
+
+        cache.clear()
+        self.map_api.return_value = osrm_answer(*canada)
+        answer = self.ask()
+        self.assertEqual(answer.status_code, 422)
+        self.assertIn("stays inside the USA", answer.json()["error"])
 
     def test_another_start_or_finish_asks_for_another_road(self):
         self.ask()

@@ -4,7 +4,9 @@ import hashlib
 import math
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
+import numpy as np
 from django.conf import settings
 from django.core.cache import cache
 
@@ -20,6 +22,7 @@ USA_NAMES = ("us", "usa", "united states")
 # Some states have two small towns with the same name, and our table can have the wrong one of
 # them. So a town with fewer people than this is looked up with the address service.
 MIN_POPULATION = 20_000
+CANADA_STARTS_AT = 41.6  # the latitude of its most southern point
 
 
 class PlaceNotFound(Exception):
@@ -119,3 +122,27 @@ def _from_coordinates(latitude, longitude):
     if closest is None or closest[2] != "US":
         raise PlaceNotFound(f"{latitude},{longitude} is not in the USA.")
     return Place(f"{latitude},{longitude}", latitude, longitude)
+
+
+@lru_cache(maxsize=1)
+def _northern_cities():
+    """Cities of the USA and Canada near the border, as (longitude, latitude), and their country."""
+    cities = City.objects.filter(country__in=["US", "CA"], latitude__gte=CANADA_STARTS_AT - 1)
+    rows = list(cities.values_list("longitude", "latitude", "country"))
+    return (np.array([row[:2] for row in rows], dtype=float).reshape(-1, 2),
+            np.array([row[2] == "CA" for row in rows], dtype=bool))
+
+
+def miles_in_canada(route):
+    """Looks at one point every 10 miles. It is in Canada if the closest city is in Canada."""
+    points = np.array(route.points, dtype=float)
+    miles = np.arange(0, route.miles, 10)
+    longitude = np.interp(miles, route.mile_at, points[:, 0])
+    latitude = np.interp(miles, route.mile_at, points[:, 1])
+    positions, is_canadian = _northern_cities()
+    count = 0
+    for x, y in zip(longitude, latitude):
+        if y > CANADA_STARTS_AT and len(positions):
+            offset = (positions - [x, y]) * [math.cos(math.radians(y)), 1]
+            count += is_canadian[np.hypot(offset[:, 0], offset[:, 1]).argmin()]
+    return int(count) * 10

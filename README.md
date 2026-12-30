@@ -6,8 +6,8 @@ to fuel up on the way, and the total money spent on fuel.
 - Django 6.1 and Django REST Framework
 - Free map services with no key: OSRM for routing, Nominatim for addresses and small towns,
   Leaflet and OpenStreetMap for the map page
-- One map API call for a new trip between cities, one more for each full address or small town,
-  none for a repeated trip
+- One map API call for a new trip between cities, one more for each full address or small town
+  (so three at most), none for a repeated trip
 
 ## Run it
 
@@ -122,7 +122,10 @@ Errors are `{"error": "a sentence that says what is wrong"}`:
    whole world, and a place outside the USA is refused. Only a ZIP code is searched just in the
    USA, because other countries have the same numbers. Coordinates are in the USA when the
    closest city in our table is, so a point very close to the border can be judged wrong.
-3. One OSRM call gives the route.
+3. One OSRM call gives the fastest road and its alternatives, and we take the fastest one that
+   stays inside the USA. Between places like Detroit and Buffalo, all of them can be a shortcut
+   through Canada. We see that from the coordinates before the call: when a straight line passes
+   north of Lake Erie, we ask for the road south of the lake, through Cleveland.
 4. NumPy finds the stations within 3 miles of the road, and their mile on the trip.
 5. The optimizer finds the cheapest plan: at each station it keeps the lowest cost for every
    possible fuel level. An extra stop must save at least 5 dollars.
@@ -133,7 +136,7 @@ takes about 0.1 seconds, even from coast to coast, so a repeated trip is that fa
 
 ## Assumptions
 
-- The task does not say how much fuel is in the tank at the start, so the tank is full.
+- The tank is full at the start.
 - The total pays for every mile: distance / 10 gallons. Fuel bought at a stop costs the price of
   that station. We do not know what the first tank cost, so it is priced at 3.415 dollars, the
   average of all US stations in the file. The first tank costs the same in every plan, so the
@@ -141,8 +144,8 @@ takes about 0.1 seconds, even from coast to coast, so a repeated trip is that fa
 - An extra stop must save at least 5 dollars, because a stop takes time. Without this, New York
   to Los Angeles has 15 stops instead of 6, to save 6.50 dollars. For the lowest possible price,
   change `STOP_PENALTY_USD` in `config/settings.py` to 0.
-- The plan uses the full 500 miles, so the truck can arrive at a station almost empty. For a safety
-  margin, lower `MAX_RANGE_MILES` in `config/settings.py`. Fuel is counted in whole miles, so a
+- The plan uses the full 500 miles, so the vehicle can arrive at a station almost empty. For a
+  safety margin, lower `MAX_RANGE_MILES` in `config/settings.py`. Fuel is counted in whole miles, so a
   plan can be off by less than one mile.
 - A station within 3 miles of the road counts as on the way. The short drive to it is not added.
 - The price file has no coordinates. 3,541 of 6,623 stations are placed at the closest exit with
@@ -156,7 +159,13 @@ takes about 0.1 seconds, even from coast to coast, so a repeated trip is that fa
   like Los Angeles or San Francisco to Seattle, have a gap longer than one tank, so the answer
   is a 422 error that says where the gap is. We do not invent a stop.
 - OSRM gives the fastest road for a car. Truck limits, like low bridges, are not checked.
-- A route may pass through Canada, but fuel is only bought in the USA.
+- The cheapest stops are found on that one road. A longer road with cheaper fuel is not compared.
+- The route stays inside the USA, and so do the fuel stops. Some places have no such road: Hawaii,
+  and Alaska to the other states. The answer is then a 422 error. A short piece in Canada, under
+  100 miles, is allowed, because Canada is recognized by its closest city and some US roads run
+  right beside the border.
+- Miles on a car ferry count as driven miles, for example from Nantucket to the mainland.
+- The price file has one price for each station and does not name the kind of fuel.
 
 For production I would run our own OSRM and Nominatim servers, because the public ones are
 meant for light use, use Redis so that all server processes share the cache, and limit the
