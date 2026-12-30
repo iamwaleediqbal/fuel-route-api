@@ -51,7 +51,8 @@ The API itself, for example in Postman:
 
     GET http://127.0.0.1:8000/api/route/?start=Chicago, IL&finish=San Antonio, TX
 
-Or import `postman_collection.json` into Postman. It has three example requests.
+Or import `postman_collection.json` into Postman. It has a request for every kind of
+location below, and for the errors.
 
 `start` and `finish` are locations inside the USA, written like this:
 

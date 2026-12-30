@@ -5,7 +5,7 @@
   },
   "item": [
     {
-      "name": "1. Chicago to San Antonio",
+      "name": "1. Chicago to San Antonio (send it twice)",
       "request": {
         "method": "GET",
         "header": [],
@@ -71,7 +71,40 @@
       }
     },
     {
-      "name": "3. Outside the USA: Toronto",
+      "name": "3. Street addresses",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=233 S Wacker Dr, Chicago, IL&finish=1600 Pennsylvania Ave NW, Washington, DC",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "233 S Wacker Dr, Chicago, IL"
+            },
+            {
+              "key": "finish",
+              "value": "1600 Pennsylvania Ave NW, Washington, DC"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Outside the USA: Toronto",
       "request": {
         "method": "GET",
         "header": [],
@@ -98,6 +131,237 @@
             {
               "key": "finish",
               "value": "Dallas, TX"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Small town to a landmark",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=Holly Springs, MS&finish=Statue of Liberty",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Holly Springs, MS"
+            },
+            {
+              "key": "finish",
+              "value": "Statue of Liberty"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Only city names",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=Denver&finish=Houston",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Denver"
+            },
+            {
+              "key": "finish",
+              "value": "Houston"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "7. Coordinates",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=41.88,-87.63&finish=32.78,-96.80",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "41.88,-87.63"
+            },
+            {
+              "key": "finish",
+              "value": "32.78,-96.80"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. Through Canada, with a fuel stop there",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=Bangor, ME&finish=Chicago, IL",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Bangor, ME"
+            },
+            {
+              "key": "finish",
+              "value": "Chicago, IL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "9. Outside the USA: an address in Toronto",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=290 Bremner Blvd, Toronto&finish=Dallas, TX",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "290 Bremner Blvd, Toronto"
+            },
+            {
+              "key": "finish",
+              "value": "Dallas, TX"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "10. Outside the USA: coordinates in Windsor, Canada",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=42.3149,-83.0364&finish=Chicago, IL",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "42.3149,-83.0364"
+            },
+            {
+              "key": "finish",
+              "value": "Chicago, IL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "11. No fuel station in reach",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=Los Angeles, CA&finish=Seattle, WA",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "8000",
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Los Angeles, CA"
+            },
+            {
+              "key": "finish",
+              "value": "Seattle, WA"
             }
           ]
         }
