@@ -288,6 +288,14 @@ class RouteApiTests(TestCase):
         self.map_api.side_effect = lambda url, **kwargs: found if "search" in url else route
         self.assertEqual(self.ask(start="Big Tower").status_code, 200)
 
+    def test_a_misspelled_city_gets_a_suggestion_without_a_call(self):
+        answer = self.ask(start="Westvile, KS")
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn('Did you mean "Westville, KS"?', answer.json()["error"])
+        self.map_api.assert_not_called()
+        self.map_api.return_value = Mock(status_code=200, json=lambda: [])
+        self.assertNotIn("Did you mean", self.ask(start="West Westville, KS").json()["error"])
+
     def test_unknown_address(self):
         self.map_api.return_value = Mock(status_code=200, json=lambda: [])
         answer = self.ask(start="no such place at all")

@@ -3,6 +3,7 @@
 import hashlib
 import re
 from dataclasses import dataclass
+from difflib import get_close_matches
 
 from django.conf import settings
 from django.core.cache import cache
@@ -72,9 +73,21 @@ def _from_city_table(text):
         city = cities.filter(state=state, key=city_key(parts[0])).first()
         if city and city.population < MIN_POPULATION:
             return _small_town(city)
+        if city is None:
+            _refuse_misspelled_city(text, parts[0], cities.filter(state=state))
     else:
         return None
     return city and Place(str(city), city.latitude, city.longitude)
+
+
+def _refuse_misspelled_city(text, name, cities):
+    """An address search for "Los Angelos, CA" finds a wrong place, so we ask the user instead."""
+    if name.lower().startswith(("north ", "south ", "east ", "west ")):
+        return  # "West Philadelphia, PA" is a real place, not a mistake
+    big = {city.key: str(city) for city in cities.filter(population__gte=MIN_POPULATION)}
+    close = get_close_matches(city_key(name), big, n=1, cutoff=0.85)
+    if close:
+        raise PlaceNotFound(f'Could not find "{text}". Did you mean "{big[close[0]]}"?')
 
 
 def _small_town(city):
