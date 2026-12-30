@@ -58,9 +58,10 @@ The API itself, for example in Postman:
 
 | Location | Example | Extra API calls |
 | --- | --- | --- |
-| City | `Chicago, IL`, `Chicago IL`, `Chicago, Illinois`, or just the name of a big city, `Chicago` (the largest one with that name) | none |
+| City of 8,000 people or more | `Chicago, IL`, `Chicago IL` or `Chicago, Illinois` | none |
+| Big city (100,000 or more), only the name | `Chicago`, the largest one with that name | none |
 | Coordinates | `41.88,-87.63` | none |
-| Full address or landmark | `350 5th Ave, New York, NY` | one, then remembered for a day |
+| Smaller town, full address or landmark | `Holly Springs, MS`, `350 5th Ave, New York, NY` | one, then remembered for a day |
 
 The answer for this trip, with the route shortened:
 
@@ -118,9 +119,9 @@ Errors are `{"error": "a sentence that says what is wrong"}`:
    The file has no coordinates, but about half of the addresses name a highway exit
    ("I-44, EXIT 283"), so those stations are placed at the closest exit with that number.
 2. A city is found in our own table. Coordinates are in the USA when the closest city in that
-   table is, so a point very close to the border can be judged wrong. Only a full address or a
-   small city without its state needs the Nominatim API, and a place that it finds in another
-   country is refused.
+   table is, so a point very close to the border can be judged wrong. Smaller towns and full
+   addresses need the Nominatim API, because some states have two small towns with the same
+   name. A place that it finds in another country is refused.
 3. One OSRM call gives the route.
 4. NumPy finds the stations close to the route and their mile on the trip: within 3 miles
    for a station at a known exit, within 10 miles when only the city is known.
@@ -149,9 +150,10 @@ less than 0.2 seconds, even from coast to coast. A repeated trip takes a few mil
   plan kept. With less than 2.5 gallons at the start, there is less to keep.
 - 3,540 of 6,623 stations are placed at the closest exit with the number in their address, within
   20 miles of the city. The list of exits has no highway names, and about 400 stations have more
-  than one possible exit, so some of them are placed on another highway. The other addresses are
-  mostly road names like "US-87", so those stations are placed at the centre of their city. The
-  field `position` in the answer says which one it is.
+  than one possible exit, so some of them are placed on another highway. The
+  other addresses are mostly road names like "US-87", so those stations are placed at the centre
+  of their city. A few small towns share their name with another town in the state, so their
+  stations can be in the wrong one. The field `position` says exit or city centre.
 - With little fuel at the start, the driver can fill up before leaving at the closest station
   within 15 miles. It counts as mile 0.
 - When the file lists one station with several prices, the middle one is used, or the lower one

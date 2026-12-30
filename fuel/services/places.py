@@ -18,6 +18,7 @@ SHORT_FORMS = {"st": "saint", "ste": "sainte", "ft": "fort", "mt": "mount", "n":
 
 USA_NAMES = ("us", "usa", "united states")
 BIG_CITY = 100_000
+SMALL_TOWN = 8_000
 
 
 class PlaceNotFound(Exception):
@@ -66,9 +67,24 @@ def _from_city_table(text):
                 raise PlaceNotFound(f"{state} is not a US state.")
             return None
         city = cities.filter(state=state, key=city_key(parts[0])).first()
+        if city and city.population < SMALL_TOWN:
+            return _small_town(city)
     else:
         return None
     return city and Place(str(city), city.latitude, city.longitude)
+
+
+def _small_town(city):
+    """Some states have two small towns with the same name, and our table can have the wrong one.
+    So this is one call too. Our table is used when the address service does not know the town."""
+    key = f"town:{city.state}:{city.key}"
+    place = cache.get(key)
+    if place is None:
+        found = search_address(str(city), only_usa=True, only_towns=True)
+        latitude, longitude = found[1:3] if found else (city.latitude, city.longitude)
+        place = Place(str(city), latitude, longitude)
+        cache.set(key, place, settings.ADDRESS_CACHE_SECONDS)
+    return place
 
 
 def _is_canadian_city(text):

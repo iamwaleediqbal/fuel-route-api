@@ -275,6 +275,25 @@ class RouteApiTests(TestCase):
                 self.assertEqual(self.map_api.call_count, 1)  # no route is asked for
                 self.assertNotIn("countrycodes", self.map_api.call_args.kwargs["params"])
 
+    def test_a_small_town_is_found_by_the_address_search(self):
+        City.objects.create(name="Holly Springs", key="hollysprings", state="MS", country="US",
+                            latitude=31.3, longitude=-90.0, population=7_901)  # the wrong one
+        route = self.map_api.return_value
+        found = Mock(status_code=200, json=lambda: [{
+            "display_name": "Holly Springs, Marshall County, Mississippi", "lat": "34.77",
+            "lon": "-89.45"}])
+        nothing = Mock(status_code=200, json=lambda: [])
+        self.map_api.side_effect = lambda url, **kwargs: found if "search" in url else route
+        for _ in range(2):
+            body = self.ask(start="Holly Springs, MS").json()
+        self.assertEqual(body["start"], {
+            "name": "Holly Springs, MS", "latitude": 34.77, "longitude": -89.45})
+        self.assertEqual(self.map_api.call_count, 2)
+
+        cache.clear()  # when the address service does not know the town, our table is used
+        self.map_api.side_effect = lambda url, **kwargs: nothing if "search" in url else route
+        self.assertEqual(self.ask(start="Holly Springs, MS").json()["start"]["latitude"], 31.3)
+
     def test_a_small_city_without_its_state_gets_a_hint(self):
         City.objects.create(name="Santa Fe", key="santafe", state="NM", country="US",
                             latitude=35.69, longitude=-105.94, population=87_505)
