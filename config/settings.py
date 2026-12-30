@@ -102,19 +102,14 @@ REST_FRAMEWORK = {
 OSRM_URL = os.environ.get("OSRM_URL", "https://router.project-osrm.org")
 NOMINATIM_URL = os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org")
 MAP_API_USER_AGENT = os.environ.get("MAP_API_USER_AGENT", "fuel-route-api")
-TRIP_CACHE_SECONDS = 60 * 60
+ROUTE_CACHE_SECONDS = 60 * 60
 ADDRESS_CACHE_SECONDS = 24 * 60 * 60
 
-# Vehicle.
+# Given in the task. For a safety margin, make the range smaller.
 MAX_RANGE_MILES = 500
-SAFETY_MILES = 25       # kept in the tank for the drive to a station
-SMALL_STOP_GALLONS = 5  # the reserve is used if that avoids a stop smaller than this
 MILES_PER_GALLON = 10
-FULL_TANK_GALLONS = int(MAX_RANGE_MILES / MILES_PER_GALLON)
 
-# How we choose stations.
-MAX_MILES_TO_ROAD = 10         # a start or finish further from any road is refused
-MAX_MILES_OFF_ROUTE = 3        # for a station placed at its highway exit
-MAX_MILES_OFF_ROUTE_CITY = 10  # for a station we only know the city of
-START_AREA_MILES = 15          # stations this close can be used before leaving
-STOP_PENALTY_USD = 5
+# Our own choices.
+MAX_MILES_OFF_ROUTE = 3  # a station this close to the road counts as on the way
+STOP_PENALTY_USD = 5     # a stop takes time, so an extra one must save at least this much
+MAX_MILES_TO_ROAD = 10   # a start or finish further from any road is refused

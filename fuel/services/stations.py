@@ -1,4 +1,4 @@
-"""Find the stations near the start and along the route, and at which mile each one is."""
+"""Find the stations along the route, and at which mile each one is."""
 
 from dataclasses import dataclass
 from functools import lru_cache
@@ -18,7 +18,6 @@ class PricesNotLoaded(Exception):
 class RouteStation:
     station: FuelStation
     mile: float  # distance from the start, along the route
-    miles_off: float  # distance between the station and the route
 
 
 @lru_cache(maxsize=1)
@@ -42,28 +41,15 @@ def average_price():
     return round(sum(station.price for station in stations) / len(stations), 3)
 
 
-def station_near(place, radius):
-    """The closest station within the radius, or None."""
-    stations, coordinates = _all_stations()
-    scale = [MILES_PER_DEGREE * np.cos(np.radians(place.latitude)), MILES_PER_DEGREE]
-    offset = (coordinates - [place.longitude, place.latitude]) * scale
-    distance = np.hypot(offset[:, 0], offset[:, 1])
-
-    near = np.flatnonzero(distance <= radius)
-    if not len(near):
-        return None
-    best = min(near, key=lambda i: (distance[i], stations[i].price))
-    return RouteStation(stations[best], 0.0, float(distance[best]))
-
-
-def stations_along(route, max_miles_at_exit, max_miles_in_city):
+def stations_along(route, max_miles):
+    """The stations at most max_miles from the road, in the order we pass them."""
     stations, coordinates = _all_stations()
     points = np.array(route.points, dtype=float)
     if len(points) < 2:
         return []
 
     # Ignore stations far outside the box around the route. This is cheap and removes most.
-    margin = max(max_miles_at_exit, max_miles_in_city) / 40
+    margin = max_miles / 20  # in degrees: in the USA one degree is always more than 20 miles
     inside = np.flatnonzero(
         ((coordinates >= points.min(axis=0) - margin)
          & (coordinates <= points.max(axis=0) + margin)).all(axis=1)
@@ -87,11 +73,9 @@ def stations_along(route, max_miles_at_exit, max_miles_in_city):
         gap = to_station - line * along[:, None]
         distance = np.hypot(gap[:, 0], gap[:, 1])
         nearest = int(distance.argmin())
-        limit = max_miles_at_exit if stations[index].at_exit else max_miles_in_city
-        if distance[nearest] <= limit:
+        if distance[nearest] <= max_miles:
             before, after = route.mile_at[nearest:nearest + 2]
             mile = before + along[nearest] * (after - before)
-            found.append(RouteStation(stations[index], float(mile),
-                                      float(distance[nearest])))
+            found.append(RouteStation(stations[index], float(mile)))
 
     return sorted(found, key=lambda item: item.mile)

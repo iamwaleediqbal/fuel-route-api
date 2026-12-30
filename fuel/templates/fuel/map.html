@@ -26,9 +26,6 @@
   <label class="place">Finish
     <input name="finish" value="{{ asked.finish }}" placeholder="1100 Congress Ave, Austin, TX"
            required></label>
-  <label class="fuel">Gallons at start (50 = full)
-    <input name="start_gallons" type="number" min="0" max="50" required
-           value="{{ asked.start_gallons|default:"50" }}"></label>
   <button>Plan route</button>
 </form>
 {% if error %}
@@ -69,6 +66,7 @@
       L.marker([s.latitude, s.longitude], { title: s.name }).bindPopup(label([
         `Stop ${s.stop}: ${s.name}`, `${s.city}, ${s.state} (mile ${s.mile})`,
         `${s.gallons} gallons at $${s.price_per_gallon} = $${s.cost.toFixed(2)}`,
+        `Shown at the ${s.position}`,
       ])).addTo(map);
     }
   </script>

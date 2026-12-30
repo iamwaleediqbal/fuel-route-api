@@ -6,9 +6,8 @@ from fuel.services.optimizer import OutOfRange, plan_stops
 
 
 def plan(stations, miles, start_miles=0, penalty=0, max_range=500):
-    """stations: (mile, price), or (mile, price, stop cost, miles to the pump)."""
-    stations = [station if len(station) == 4 else (*station, penalty, 0) for station in stations]
-    return plan_stops(stations, miles, start_miles=start_miles, max_range=max_range, mpg=10)
+    return plan_stops(stations, miles, start_miles=start_miles, max_range=max_range, mpg=10,
+                      stop_penalty=penalty)
 
 
 def money(purchases):
@@ -30,17 +29,17 @@ def greedy_cost(stations, miles, tank):
     return round(total, 6)
 
 
-def slow_cost(stations, miles, tank, start_miles):
-    """Tries every amount of fuel at every station. Returns the lowest fuel money plus stop
-    costs, or None when the trip is not possible."""
+def slow_cost(stations, miles, tank, start_miles, penalty):
+    """Tries every amount of fuel at every station. Returns the lowest fuel money plus the
+    penalties, or None when the trip is not possible."""
     best, here = {start_miles: 0}, 0
-    for mile, price, stop_cost, to_pump in stations + [(miles, 0, 0, 0)]:
+    for mile, price in stations + [(miles, 0)]:
         best = {fuel - (mile - here): cost for fuel, cost in best.items() if fuel >= mile - here}
         here = mile
         if mile < miles:
             for fuel, cost in list(best.items()):
-                for more in range(fuel + 1, tank - to_pump + 1) if fuel >= to_pump else ():
-                    total = cost + (more - fuel) * price / 10 + stop_cost
+                for more in range(fuel + 1, tank + 1):
+                    total = cost + (more - fuel) * price / 10 + penalty
                     best[more] = min(best.get(more, total), total)
     return min(best.values(), default=None)
 
@@ -72,35 +71,21 @@ class OptimizerTests(SimpleTestCase):
         self.assertEqual(len(plan(stations, 400, penalty=0)), 2)
         self.assertEqual(len(plan(stations, 400, penalty=5)), 1)
 
-    def test_the_tank_must_hold_the_drive_to_the_pump_and_back(self):
-        self.assertEqual(len(plan([(495, 3.0, 0, 5)], 900, start_miles=500)), 1)
-        with self.assertRaises(OutOfRange):
-            plan([(496, 3.0, 0, 5)], 900, start_miles=500)
-        with self.assertRaises(OutOfRange):
-            plan([(100, 3.0, 0, 5)], 596, start_miles=500)
-
-    def test_a_station_far_off_the_road_must_be_cheaper_to_be_chosen(self):
-        near, far = (100, 3.00, 5, 0), (101, 2.99, 9, 0)
-        self.assertEqual([p.index for p in plan([near, far], 500, start_miles=110)], [0])
-
-    def test_matches_trying_everything_with_starting_fuel_and_stop_costs(self):
+    def test_matches_trying_everything_with_starting_fuel_and_a_penalty(self):
         rng, possible = random.Random(2), 0
         for _ in range(300):
             tank, miles = 20, rng.randint(10, 60)
             stations = sorted(
-                (rng.randint(0, miles - 1), rng.uniform(2, 6), rng.choice([0, 0.5, 3]),
-                 rng.choice([0, 0, 1, 4]))
-                for _ in range(rng.randint(0, 6)))
-            start_miles = rng.randint(0, tank)
-            expected = slow_cost(stations, miles, tank, start_miles)
+                (rng.randint(0, miles - 1), rng.uniform(2, 6)) for _ in range(rng.randint(0, 6)))
+            start_miles, penalty = rng.randint(0, tank), rng.choice([0, 0.5, 3])
+            expected = slow_cost(stations, miles, tank, start_miles, penalty)
             if expected is None:
                 with self.assertRaises(OutOfRange):
-                    plan(stations, miles, start_miles, max_range=tank)
+                    plan(stations, miles, start_miles, penalty, max_range=tank)
                 continue
             possible += 1
-            stops = plan(stations, miles, start_miles, max_range=tank)
-            self.assertAlmostEqual(
-                sum(p.cost + stations[p.index][2] for p in stops), expected, places=6)
+            stops = plan(stations, miles, start_miles, penalty, max_range=tank)
+            self.assertAlmostEqual(sum(p.cost + penalty for p in stops), expected, places=6)
         self.assertGreater(possible, 100)
 
     def test_matches_the_textbook_answer_on_random_trips(self):

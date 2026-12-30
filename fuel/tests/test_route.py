@@ -40,15 +40,15 @@ class StationsAlongTests(TestCase):
 
     route = Route(200, 4, [[-100, 40], [-99, 40], [-99, 41]], [0, 100, 200])
 
-    def add(self, name, longitude, latitude, at_exit=True):
+    def add(self, name, longitude, latitude):
         FuelStation.objects.create(
             opis_id=FuelStation.objects.count(), name=name, address="", city="X", state="KS",
-            price=3, at_exit=at_exit, latitude=latitude, longitude=longitude)
+            price=3, at_exit=True, latitude=latitude, longitude=longitude)
 
     def found(self):
         _all_stations.cache_clear()
         self.addCleanup(_all_stations.cache_clear)
-        return stations_along(self.route, max_miles_at_exit=3, max_miles_in_city=10)
+        return stations_along(self.route, max_miles=3)
 
     def test_in_the_order_of_the_road_with_the_right_miles(self):
         self.add("north", -99, 40.75)
@@ -57,10 +57,8 @@ class StationsAlongTests(TestCase):
         self.assertEqual([(item.station.name, round(item.mile, 3)) for item in self.found()],
                          [("west", 25), ("north", 175)])
 
-    def test_a_station_at_an_exit_must_be_closer_than_one_in_a_city(self):
-        for miles in (2, 5, 12):
-            self.add(f"exit {miles}", -99.5, 40 - miles / 69)
-            self.add(f"city {miles}", -99.4, 40 - miles / 69, at_exit=False)
+    def test_only_stations_within_3_miles_of_the_road(self):
+        for miles in (2.9, 3.1):
+            self.add(f"south {miles}", -99.5, 40 - miles / 69)
             self.add(f"east {miles}", -99 + miles / EAST, 40.001)
-        found = {item.station.name: round(item.miles_off, 1) for item in self.found()}
-        self.assertEqual(found, {"exit 2": 2, "city 2": 2, "east 2": 2, "city 5": 5})
+        self.assertEqual([item.station.name for item in self.found()], ["south 2.9", "east 2.9"])

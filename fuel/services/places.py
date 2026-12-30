@@ -17,8 +17,9 @@ SHORT_FORMS = {"st": "saint", "ste": "sainte", "ft": "fort", "mt": "mount", "n":
                "s": "south", "e": "east", "w": "west"}
 
 USA_NAMES = ("us", "usa", "united states")
-BIG_CITY = 100_000
-SMALL_TOWN = 8_000
+# Some states have two small towns with the same name, and our table can have the wrong one of
+# them. So a town with fewer people than this is looked up with the address service.
+MIN_POPULATION = 20_000
 
 
 class PlaceNotFound(Exception):
@@ -57,8 +58,8 @@ def _from_city_table(text):
     if no_comma and no_comma[2].upper() in US_STATES:
         parts = [no_comma[1], no_comma[2]]
     if len(parts) == 1:
-        # Only a name: use it when it is a big city, otherwise let the address search decide.
-        city = cities.filter(key=city_key(parts[0]), population__gte=BIG_CITY).order_by(
+        # Only a name: the largest city with that name, or else an address search.
+        city = cities.filter(key=city_key(parts[0]), population__gte=MIN_POPULATION).order_by(
             "-population").first()
     elif len(parts) == 2:
         state = CODE_BY_NAME.get(parts[1].lower(), parts[1].upper())
@@ -67,7 +68,7 @@ def _from_city_table(text):
                 raise PlaceNotFound(f"{state} is not a US state.")
             return None
         city = cities.filter(state=state, key=city_key(parts[0])).first()
-        if city and city.population < SMALL_TOWN:
+        if city and city.population < MIN_POPULATION:
             return _small_town(city)
     else:
         return None
@@ -75,64 +76,39 @@ def _from_city_table(text):
 
 
 def _small_town(city):
-    """Some states have two small towns with the same name, and our table can have the wrong one.
-    So this is one call too. Our table is used when the address service does not know the town."""
-    key = f"town:{city.state}:{city.key}"
-    place = cache.get(key)
-    if place is None:
-        found = search_address(str(city), only_usa=True, only_towns=True)
-        latitude, longitude = found[1:3] if found else (city.latitude, city.longitude)
-        place = Place(str(city), latitude, longitude)
-        cache.set(key, place, settings.ADDRESS_CACHE_SECONDS)
-    return place
-
-
-def _is_canadian_city(text):
-    """CA is California, but also Canada: "Toronto, CA" and "Toronto, Ontario, CA"."""
-    parts = [part.strip() for part in text.split(",")]
-    named = City.objects.filter(key=city_key(parts[0]))
-    return (len(parts) > 1 and parts[-1].upper() == "CA"
-            and named.filter(country="CA", population__gte=BIG_CITY).exists()
-            and not named.filter(country="US", state="CA").exists())
-
-
-def _names_the_usa(text):
-    """True for "..., Austin, TX 78701", "..., Texas", "..., USA" and a ZIP code."""
-    if re.fullmatch(r"\s*\d{5}(-\d{4})?\s*", text):
-        return True
-    last = re.sub(r"\s+\d{5}(-\d{4})?$", "", text.split(",")[-1].strip()).lower()
-    return last in USA_NAMES or last in CODE_BY_NAME or last.upper() in US_STATES
+    """Asks the address service which town it is. If it does not know, we use our table."""
+    found = _search(str(city), countrycodes="us", featureType="city")
+    latitude, longitude = found[1:3] if found else (city.latitude, city.longitude)
+    return Place(str(city), latitude, longitude)
 
 
 def _from_address(text):
-    """Full addresses and landmarks. This is one call, and the answer is remembered.
+    """Full addresses and landmarks.
 
-    A search only inside the USA always finds something there: "Toronto, Ontario" became a
-    street in Ontario, California. So unless the text names the USA or a state, search the
-    whole world and refuse a place in another country.
+    We search the whole world and refuse a place outside the USA. A search only inside the USA
+    always finds something: "Toronto, Ontario" became a street in Ontario, California.
     """
-    key = "address:" + hashlib.sha256(" ".join(text.lower().split()).encode()).hexdigest()
-    place = cache.get(key)
-    if place is None:
-        only_usa = _names_the_usa(text) and not _is_canadian_city(text)
-        found = search_address(text, only_usa)
-        if found is None:
-            raise PlaceNotFound(f'Could not find "{text}" in the USA.')
-        *place, country = found
-        if not only_usa and country != "United States":
-            message = f'"{text}" is in {country or "another country"}, not in the USA.'
-            city = City.objects.filter(country="US", key=city_key(text)).order_by(
-                "-population").first()
-            if city:  # "Santa Fe" alone finds the one in Argentina
-                message += f' For the city in the USA, write "{city}".'
-            raise PlaceNotFound(message)
-        place = Place(*place)
-        cache.set(key, place, settings.ADDRESS_CACHE_SECONDS)
-    return place
+    is_zip_code = re.fullmatch(r"\s*\d{5}(-\d{4})?\s*", text)  # other countries have these too
+    found = _search(text, countrycodes="us") if is_zip_code else _search(text)
+    if found is None:
+        raise PlaceNotFound(f'Could not find "{text}".')
+    name, latitude, longitude, country = found
+    if country != "United States":
+        raise PlaceNotFound(f'"{text}" is in {country or "another country"}, not in the USA.')
+    return Place(name, latitude, longitude)
+
+
+def _search(text, **limits):
+    """One call to the address service, and the answer is remembered."""
+    question = " ".join(text.lower().split()) + str(limits)
+    key = "address:" + hashlib.sha256(question.encode()).hexdigest()
+    return cache.get_or_set(key, lambda: search_address(text, **limits),
+                            settings.ADDRESS_CACHE_SECONDS)
 
 
 def _from_coordinates(latitude, longitude):
     """The point is in the USA if the closest city is in the USA."""
+    # Only cities within about 70 miles, so that we do not read the whole table.
     nearby = City.objects.filter(
         latitude__range=(latitude - 1, latitude + 1),
         longitude__range=(longitude - 1.5, longitude + 1.5),

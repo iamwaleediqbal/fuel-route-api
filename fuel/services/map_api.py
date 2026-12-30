@@ -2,8 +2,8 @@
 
 get_route       one call for each new trip
 search_address  one call for each full address or small town, none for a city or coordinates
-So a trip needs one call, or up to three with two of those. A call is tried once more only
-if the service is too busy.
+So a trip needs one call, or up to three with two of those. When a service is busy, the call
+is tried once more.
 """
 
 import logging
@@ -75,14 +75,10 @@ def _thin_out(count):
     return keep if keep[-1] == count - 1 else keep + [count - 1]
 
 
-def search_address(text, only_usa, only_towns=False):
+def search_address(text, **limits):
     """Returns (name, latitude, longitude, country), or None if there is no such place."""
     params = {"q": text, "format": "jsonv2", "limit": 1, "addressdetails": 1,
-              "accept-language": "en"}
-    if only_usa:
-        params["countrycodes"] = "us"
-    if only_towns:  # without this, "Marion, IL" finds Marion County
-        params["featureType"] = "city"
+              "accept-language": "en", **limits}
     found = _get_json(f"{settings.NOMINATIM_URL}/search", params)
     if found == []:
         return None

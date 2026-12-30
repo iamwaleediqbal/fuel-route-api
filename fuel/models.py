@@ -4,7 +4,7 @@ from django.db import models
 class City(models.Model):
     """City coordinates, so most places need no API call.
 
-    Cities of Canada and Mexico are here too, only to tell which side of the border a point is on.
+    Cities of Canada and Mexico are here too, to refuse coordinates that are closer to them.
     """
 
     name = models.CharField(max_length=200)

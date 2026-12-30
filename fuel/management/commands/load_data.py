@@ -15,35 +15,27 @@ from fuel.services.places import city_key
 
 
 MAX_MILES_FROM_CITY = 20
-MAX_MILES_SAME_LETTER = 10
 
 
 def exit_number(address):
-    """"I-44, EXIT 283 & US-69" gives ("283", ""), and "I-290 EX 18A" gives ("18", "A").
+    """"I-44, EXIT 283 & US-69" gives "283", and "I-290 EX 18A" gives "18".
 
     Pennsylvania writes the old and the new number, "EXIT 24A/326". The new one, 326, is used.
     """
-    match = re.search(r"(?:EXITS?|\bEXT?)[\s,.#-]*(?:\d+[A-Z]?/(?=\d))?(\d+)\s*-?\s*([A-Z]?)\b",
-                      address.upper())
-    return match.groups() if match else None
+    match = re.search(r"(?:EXITS?|\bEXT?)[\s,.#-]*(?:\d+[A-Z]?/(?=\d))?(\d+)", address.upper())
+    return match and match[1]
 
 
 def nearest_exit(address, city, exits):
-    """The exit with this number closest to the city, or None if it is not near it.
-
-    An exit is often split into 4A and 4B, and the address may only say 4, or the other way
-    round. So the letter only decides when an exit with the same letter is close.
-    """
-    number, letter = exit_number(address) or (None, "")
+    """The exit with this number closest to the city, or None if it is not near it."""
     found = []
-    for exit_letter, latitude, longitude in exits.get(number, []):
+    for latitude, longitude in exits.get(exit_number(address), []):
         miles = 69 * math.hypot(
             latitude - city.latitude,
             (longitude - city.longitude) * math.cos(math.radians(city.latitude)))
         if miles < MAX_MILES_FROM_CITY:
-            other_letter = letter != exit_letter or miles > MAX_MILES_SAME_LETTER
-            found.append((bool(letter) and other_letter, miles, (latitude, longitude)))
-    return min(found)[2] if found else None
+            found.append((miles, (latitude, longitude)))
+    return min(found)[1] if found else None
 
 
 class Command(BaseCommand):
@@ -76,12 +68,15 @@ class Command(BaseCommand):
         return us_cities
 
     def read_exits(self):
-        """Returns (letter, latitude, longitude) of all exits, by exit number."""
+        """Returns the positions of all exits by number.
+
+        4A and 4B are both exit 4, because they are almost always at the same place.
+        """
         exits = defaultdict(list)
         with open(settings.BASE_DIR / "data/us-exits.csv", encoding="utf-8") as file:
             for row in csv.DictReader(file):
-                number, letter = re.fullmatch(r"(\d*)(.*)", row["EXIT"]).groups()
-                exits[number].append((letter, float(row["LATITUDE"]), float(row["LONGITUDE"])))
+                number = re.match(r"\d*", row["EXIT"])[0]
+                exits[number].append((float(row["LATITUDE"]), float(row["LONGITUDE"])))
         return exits
 
     def load_stations(self, cities, exits):

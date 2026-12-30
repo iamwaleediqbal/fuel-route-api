@@ -25,12 +25,11 @@ class Purchase:
     cost: float
 
 
-def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg):
-    """stations: list of (mile, price per gallon, stop cost, miles to the pump), sorted by mile.
+def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg, stop_penalty):
+    """stations: list of (mile, price per gallon), sorted by mile.
 
-    The stop cost is a small imaginary cost for stopping there. Without it the plan would stop
-    ten times to save a few cents. It is never added to the money we report.
-    The miles to the pump must still be in the tank on arrival, and are gone again on the way back.
+    An extra stop must save at least stop_penalty dollars. Without it, New York to Los Angeles
+    has 15 stops instead of 6. It only affects the choice and is never added to the money we report.
     """
     trip = round(trip_miles)
     levels = np.arange(max_range + 1)
@@ -39,13 +38,12 @@ def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg):
     position = 0
     history = []
 
-    for mile, price, stop_cost, to_pump in stations:
+    for mile, price in stations:
         mile = min(round(mile), trip)
         cost = _drive(cost, mile - position)
         if np.isinf(cost).all():
-            raise OutOfRange(f"The price file has no fuel station on this route after mile "
-                             f"{position} until mile {mile}. That is too far for the fuel "
-                             f"in the tank.")
+            raise OutOfRange(f"The price file has no fuel station on this route between "
+                             f"mile {position} and mile {mile}. That is too far for one tank.")
         position = mile
 
         # Buying from level g up to level f costs (f - g) * per_mile.
@@ -53,12 +51,10 @@ def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg):
         # the smallest bracket among all g <= f: a running minimum.
         per_mile = price / mpg
         bracket = cost - levels * per_mile
-        bracket[:to_pump] = np.inf
         best_so_far = np.minimum.accumulate(bracket)
         is_new_best = np.concatenate([[True], bracket[1:] < best_so_far[:-1]])
         came_from = np.maximum.accumulate(np.where(is_new_best, levels, 0))
-        with_purchase = best_so_far + levels * per_mile + stop_cost
-        with_purchase[len(levels) - to_pump:] = np.inf
+        with_purchase = best_so_far + levels * per_mile + stop_penalty
 
         bought = with_purchase < cost
         cost = np.where(bought, with_purchase, cost)
@@ -67,7 +63,7 @@ def plan_stops(stations, trip_miles, *, start_miles, max_range, mpg):
     cost = _drive(cost, trip - position)
     if np.isinf(cost).all():
         raise OutOfRange(f"The price file has no fuel station on this route after mile "
-                         f"{position}, and the finish is too far for the fuel in the tank.")
+                         f"{position}, and the finish is too far for one tank.")
 
     return _walk_back(history, stations, int(cost.argmin()), trip, mpg)
 
