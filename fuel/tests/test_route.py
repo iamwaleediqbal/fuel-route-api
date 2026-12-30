@@ -83,9 +83,10 @@ class LakeErieTests(TestCase):
     def test_goes_south_of_the_lake_with_one_call(self):
         detroit, chicago = Place("Detroit", 42.33, -83.05), Place("Chicago", 41.85, -87.65)
         buffalo, new_york = Place("Buffalo", 42.89, -78.88), Place("New York", 40.71, -74.01)
+        port_huron, hartford = Place("Port Huron", 42.97, -82.42), Place("Hartford", 41.76, -72.69)
         houston, boston = Place("Houston", 29.76, -95.36), Place("Boston", 42.36, -71.06)
-        for start, finish, through_cleveland in [
-            (detroit, buffalo, True), (buffalo, detroit, True),
+        for start, finish, through_ohio in [
+            (detroit, buffalo, True), (buffalo, detroit, True), (port_huron, hartford, True),
             (detroit, new_york, False), (houston, boston, False), (chicago, detroit, False),
         ]:
             with self.subTest(start=start.name, finish=finish.name), \
@@ -94,4 +95,4 @@ class LakeErieTests(TestCase):
                 _find_road(start, finish)
                 get_routes.assert_called_once()
                 middle = [place.name for place in get_routes.call_args.args[1:-1]]
-                self.assertEqual(middle, ["Cleveland, OH"] if through_cleveland else [])
+                self.assertEqual(middle, ["Elyria, OH"] if through_ohio else [])

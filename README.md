@@ -125,51 +125,88 @@ Errors are `{"error": "a sentence that says what is wrong"}`:
 3. One OSRM call gives the fastest road and its alternatives, and we take the fastest one that
    stays inside the USA. Between places like Detroit and Buffalo, all of them can be a shortcut
    through Canada. We see that from the coordinates before the call: when a straight line passes
-   north of Lake Erie, we ask for the road south of the lake, through Cleveland.
+   north of Lake Erie, we ask for the road south of the lake, through Elyria, Ohio.
 4. NumPy finds the stations within 3 miles of the road, and their mile on the trip.
 5. The optimizer finds the cheapest plan: at each station it keeps the lowest cost for every
    possible fuel level. An extra stop must save at least 5 dollars.
 6. The route is cached for one hour, so the same trip again, or its map, does not call OSRM.
 
-A new trip takes about 1 to 2 seconds, and almost all of it is waiting for OSRM. Our own part
-takes about 0.1 seconds, even from coast to coast, so a repeated trip is that fast.
+A new trip between cities takes about 1 to 2 seconds, and each address or small town adds about
+one second. Almost all of it is waiting for the map services. Our own part takes about 0.1 seconds,
+even from coast to coast, so a repeated trip is that fast.
 
 ## Assumptions
 
-- The tank is full at the start.
-- The total pays for every mile: distance / 10 gallons. Fuel bought at a stop costs the price of
-  that station. We do not know what the first tank cost, so it is priced at 3.415 dollars, the
-  average of all US stations in the file. The first tank costs the same in every plan, so the
-  cheapest stops also give the lowest total.
-- An extra stop must save at least 5 dollars, because a stop takes time. Without this, New York
-  to Los Angeles has 15 stops instead of 6, to save 6.50 dollars. For the lowest possible price,
-  change `STOP_PENALTY_USD` in `config/settings.py` to 0.
-- The plan uses the full 500 miles, so the vehicle can arrive at a station almost empty. For a
-  safety margin, lower `MAX_RANGE_MILES` in `config/settings.py`. Fuel is counted in whole miles, so a
-  plan can be off by less than one mile.
-- A station within 3 miles of the road counts as on the way. The short drive to it is not added.
-- The price file has no coordinates. 3,541 of 6,623 stations are placed at the closest exit with
-  the number in their address, within 20 miles of the city. The list of exits has no highway
-  names, and about 400 stations have more than one possible exit, so some of them can be on
-  another highway. The other stations are placed at the centre of their city, and can be in the
-  wrong town when a small town shares its name with another one in the state.
-- When the file lists one station with several prices, the middle one is used, or the lower one
-  of two, because the file does not say which is newest.
-- The price file has only 8 stations in California, all in the far south. Some west coast trips,
-  like Los Angeles or San Francisco to Seattle, have a gap longer than one tank, so the answer
-  is a 422 error that says where the gap is. We do not invent a stop.
-- OSRM gives the fastest road for a car. Truck limits, like low bridges, are not checked.
-- The cheapest stops are found on that one road. A longer road with cheaper fuel is not compared.
-- The route stays inside the USA, and so do the fuel stops. Some places have no such road: Hawaii,
-  and Alaska to the other states. The answer is then a 422 error. A short piece in Canada, under
-  100 miles, is allowed, because Canada is recognized by its closest city and some US roads run
-  right beside the border.
-- Miles on a car ferry count as driven miles, for example from Nantucket to the mainland.
-- The price file has one price for each station and does not name the kind of fuel.
+The rules behind every answer. The numbers in rules 1, 2, 7, 8, 10, 12, 18 and 22 are
+settings in `config/settings.py`.
 
-For production I would run our own OSRM and Nominatim servers, because the public ones are
-meant for light use, use Redis so that all server processes share the cache, and limit the
-requests per user. Set the environment variables `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS`.
+**The trip**
+
+1. The start and the finish are both inside the USA. Any other place is refused, and so
+   is a place more than 10 miles from any road.
+2. The route stays inside the USA too. A short piece in Canada, under 100 miles, is allowed,
+   because Canada is recognized by its closest city and some US roads run right beside the border.
+   Mexico is not checked, so a road between two places right at that border can cross it.
+3. Some trips have no such road, like from Hawaii to the mainland, or from Alaska to any other
+   state. In the far north of Maine, the map service can offer only the road through Canada. The
+   answer is then a 422 error.
+4. The route is the fastest road for a car. Truck limits, like low bridges, are not checked. The
+   cheapest stops are found on that one road, so a longer road with cheaper fuel is not compared.
+5. Miles on a car ferry count as driven miles, for example from Nantucket to the mainland.
+6. `drive_hours` is the time on the road and on a ferry, without breaks or time at the stops.
+
+**The vehicle**
+
+7. A full tank is enough for 500 miles, so a longer trip has one stop or more.
+8. It drives 10 miles per gallon, on every road and at every speed. So a full tank is 50 gallons.
+9. The tank is full at the start. It can be empty at the finish, because the plan buys only the
+   fuel that this trip needs.
+10. The plan uses all 500 miles, so the vehicle can arrive at a station almost empty. For a safety
+    margin, make the range smaller. Fuel is counted in whole miles, so a plan can be off by less
+    than one mile.
+
+**The cost**
+
+11. The best stops are the ones with the lowest total cost of fuel.
+12. An extra stop must save at least 5 dollars, because a stop takes time. Without this, New York
+    to Los Angeles has 15 stops instead of 6, to save 6.50 dollars. For the lowest possible price,
+    set it to 0. The 5 dollars are never added to the cost.
+13. The total pays for every mile: distance / 10 gallons. Fuel bought at a stop costs the price of
+    that station.
+14. We do not know what the first tank cost, so it is priced at 3.415 dollars, the average of all
+    US stations in the file. It costs the same in every plan, so it does not change the best stops.
+
+**The stations and their prices**
+
+15. Every price comes from `data/fuel-prices.csv`. The file has no dates and does not name the
+    kind of fuel, so the prices are used as they are, and every station is taken to be open.
+16. Fuel is only bought in the USA, so the Canadian stations in the file are left out.
+17. When the file lists one station with several prices, the middle one is used, or the lower one
+    of two, because the file does not say which is newest.
+18. A station within 3 miles of the road counts as on the way. The short drive to it is not added.
+19. The file has no coordinates. 3,541 of 6,623 stations are placed at the closest exit with the
+    number in their address, within 20 miles of the city. The list of exits has no highway names,
+    and about 400 stations have more than one possible exit, so some of them can be on another
+    highway. The other stations are placed at the centre of their city, and can be in the wrong
+    town when a small town shares its name with another one in the state.
+20. A stop is never invented. The file has only 8 stations in California, all in the far south, so
+    some west coast trips, like Los Angeles or San Francisco to Seattle, have a gap longer than
+    one tank. The answer is then a 422 error that says where the gap is.
+
+**The map services**
+
+21. They are free and need no key, so they are used as little as possible: one call for a new trip
+    between cities, three at most, and none for a repeated trip. Only when a service says it is
+    busy, that call is tried once more.
+22. A road is remembered for one hour, so a road that closed in that hour can still be used.
+
+## In production
+
+- Set the environment variables `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS`.
+- The public OSRM and Nominatim servers are meant for light use. Run your own, and set `OSRM_URL`
+  and `NOMINATIM_URL`.
+- Use Redis for the cache, so that all server processes share it.
+- Limit the requests per user.
 
 ## Data
 

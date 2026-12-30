@@ -109,7 +109,7 @@ ADDRESS_CACHE_SECONDS = 24 * 60 * 60
 MAX_RANGE_MILES = 500
 MILES_PER_GALLON = 10
 
-# Our own choices.
+# The rules for planning a trip.
 MAX_MILES_OFF_ROUTE = 3  # a station this close to the road counts as on the way
 STOP_PENALTY_USD = 5     # a stop takes time, so an extra one must save at least this much
 MAX_MILES_TO_ROAD = 10   # a start or finish further from any road is refused
